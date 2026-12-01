@@ -1,25 +1,23 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import ArmyTypesCard from '../components/ArmyTypesCard.astro';
-import { getMetaData } from '../utils/dataUtils';
- 
-const metaData = getMetaData();
+import ArmiesView from '../components/ArmiesView.astro';
+import { getMetaViews, getTimeframeMeta } from '../utils/dataUtils';
 
-const armies = [...(metaData?.armies || [])].sort((a, b) => b.usage - a.usage);
-const topPlayers = metaData?.topPlayers || [];
-const lastUpdated = metaData?.lastUpdated || '';
+const views = getMetaViews();
+const timeframes = views?.timeframes || [];
+const currentTimeframe = timeframes.find((tf) => tf.id === views?.defaultTimeframeId) || timeframes[0];
+const metaData = views && currentTimeframe ? getTimeframeMeta(views, currentTimeframe.id) : null;
 ---
 
-<Layout 
+<Layout
   title="Top Armies - Clash Tracker"
   description="Breakdown of top Clash of Clans Legend League army archetypes, variants, hero setups, and copyable army links."
   playersAnalyzed={metaData?.playersAnalyzed || 0}
   attacksAnalyzed={metaData?.attacksAnalyzed || 0}
-  lastUpdated={lastUpdated}
+  lastUpdated={metaData?.lastUpdated || ''}
+  activeTab="armies"
+  timeframes={timeframes}
+  currentTimeframe={currentTimeframe}
 >
-  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-    <div class="col-span-full">
-      {armies.length > 0 && <ArmyTypesCard armies={armies} players={topPlayers} noScroll={true} />}
-    </div>
-  </div>
+  <ArmiesView metaData={metaData} isArchived={Boolean(metaData?.isArchived)} />
 </Layout>

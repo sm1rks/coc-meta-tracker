@@ -38,6 +38,8 @@ scratch/
 # generated data
 data/meta.json
 data/meta-prev.json
+data/meta-views.json
+data/history/
 data/clan_badges_cache.json
 public/last-updated.json
 public/battlelogs.json

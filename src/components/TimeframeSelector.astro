@@ -1,0 +1,271 @@
+---
+import type { TimeframeOption } from '../types';
+
+interface Props {
+  timeframes: TimeframeOption[];
+  currentTimeframe: TimeframeOption;
+  activeTab: 'stats' | 'armies' | 'players';
+  basePath: string;
+}
+
+const { timeframes, currentTimeframe, activeTab, basePath } = Astro.props;
+
+const getTargetHref = (tf: TimeframeOption): string | null => {
+  if (tf.isAvailable === false) {
+    return null;
+  }
+  if (activeTab === 'stats') {
+    return tf.slug ? `${basePath}${tf.slug}/` : `${basePath}`;
+  }
+  if (activeTab === 'armies') {
+    return tf.slug ? `${basePath}${tf.slug}/armies/` : `${basePath}armies/`;
+  }
+  if (tf.kind === 'current-season') {
+    return `${basePath}players/`;
+  }
+  if (tf.kind === 'past-season' && tf.hasTop200) {
+    return `${basePath}${tf.slug}/players/`;
+  }
+  return null;
+};
+
+const topRowOptions = timeframes.filter(
+  (tf) => tf.kind === 'rolling' || tf.kind === 'current-season'
+);
+const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
+---
+
+<div class="relative flex items-center ml-auto pb-1.5">
+  <button
+    type="button"
+    id="timeframe-trigger"
+    popovertarget="timeframe-popover"
+    aria-haspopup="dialog"
+    aria-expanded="false"
+    aria-controls="timeframe-popover"
+    class="group inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/35 hover:bg-black/55 border border-coc-gold/55 hover:border-coc-gold text-white shadow-sm transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coc-gold"
+  >
+    <span class="flex flex-col items-start text-left leading-tight">
+      <span class="text-[9px] font-bold uppercase tracking-widest text-coc-gold/90">
+        {currentTimeframe.topLine}
+      </span>
+      <span class="text-xs sm:text-sm font-black tracking-tight text-white whitespace-nowrap">
+        {currentTimeframe.bottomLine}
+      </span>
+    </span>
+    <svg
+      data-timeframe-chevron
+      xmlns="http://www.w3.org/2000/svg"
+      class="w-4 h-4 text-coc-gold/85 transition-transform duration-150 motion-reduce:transition-none shrink-0"
+      viewBox="0 0 20 20"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path
+        fill-rule="evenodd"
+        d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
+        clip-rule="evenodd"
+      />
+    </svg>
+  </button>
+
+  <div
+    id="timeframe-popover"
+    popover="auto"
+    role="dialog"
+    aria-label="Select timeframe or season"
+    class="fixed inset-auto m-0 p-3 w-[min(92vw,376px)] rounded-2xl bg-[#1a2433] border-2 border-coc-gold/75 shadow-2xl text-white z-[120]"
+  >
+    <div class="grid grid-cols-4 gap-2">
+      {topRowOptions.map((tf) => {
+        const href = getTargetHref(tf);
+        const isSelected = tf.id === currentTimeframe.id;
+        const isInsufficientData = tf.isAvailable === false;
+        const disabledTooltip = isInsufficientData
+          ? `Needs ${tf.requiredDays ?? tf.daysIncluded} days of data (${tf.daysIncluded}/${tf.requiredDays ?? tf.daysIncluded} collected)`
+          : 'Rolling windows apply to Stats & Armies';
+        const baseClasses =
+          'flex flex-col items-center justify-center text-center px-2 py-2.5 rounded-xl border transition-colors leading-tight min-h-[54px]';
+
+        if (!href) {
+          return (
+            <span
+              aria-disabled="true"
+              data-tooltip={disabledTooltip}
+              class={`${baseClasses} border-white/10 bg-white/5 text-white/40 opacity-45 cursor-not-allowed select-none`}
+            >
+              <span class="text-[11px] font-black tracking-tight">{tf.topLine}</span>
+              <span class="text-[11px] font-bold text-white/60 mt-0.5">{tf.bottomLine}</span>
+              {isInsufficientData && tf.requiredDays && (
+                <span class="text-[9px] font-bold text-white/45 tabular-nums mt-0.5">
+                  {tf.daysIncluded}/{tf.requiredDays}d
+                </span>
+              )}
+            </span>
+          );
+        }
+
+        return (
+          <a
+            href={href}
+            data-astro-prefetch="hover"
+            aria-current={isSelected ? 'true' : undefined}
+            class={`${baseClasses} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coc-gold ${
+              isSelected
+                ? 'border-coc-gold bg-coc-gold/20 text-coc-gold ring-1 ring-coc-gold/60 shadow-inner'
+                : 'border-white/15 bg-black/30 text-white hover:bg-white/10 hover:border-coc-gold/55'
+            }`}
+          >
+            <span class="text-[11px] font-black tracking-tight">{tf.topLine}</span>
+            <span class={`text-[11px] font-bold mt-0.5 ${isSelected ? 'text-yellow-100' : 'text-white/85'}`}>
+              {tf.bottomLine}
+            </span>
+          </a>
+        );
+      })}
+    </div>
+
+    {activeTab === 'players' && (
+      <p class="mt-2 px-1 text-[10px] font-bold text-white/65 leading-snug">
+        Rolling windows apply to Stats &amp; Armies • Top 200 shows Live or Final Season standings
+      </p>
+    )}
+
+    <div class="mt-3 pt-2.5 border-t border-white/12">
+      <div class="text-[10px] font-black uppercase tracking-widest text-coc-gold/80 mb-2 px-0.5">
+        Past Seasons
+      </div>
+      {pastSeasonOptions.length > 0 ? (
+        <div class="grid grid-cols-4 gap-2 max-h-[220px] overflow-y-auto pr-0.5 custom-scrollbar">
+          {pastSeasonOptions.map((tf) => {
+            const href = getTargetHref(tf);
+            const isSelected = tf.id === currentTimeframe.id;
+            const baseClasses =
+              'flex flex-col items-center justify-center text-center px-2 py-2.5 rounded-xl border transition-colors leading-tight min-h-[54px]';
+
+            if (!href) {
+              return (
+                <span
+                  aria-disabled="true"
+                  title="Top 200 archive not available for this season"
+                  class={`${baseClasses} border-white/10 bg-white/5 text-white/40 opacity-45 cursor-not-allowed select-none`}
+                >
+                  <span class="text-[11px] font-black tracking-tight">{tf.topLine}</span>
+                  <span class="text-[11px] font-bold text-white/60 mt-0.5">{tf.bottomLine}</span>
+                </span>
+              );
+            }
+
+            return (
+              <a
+                href={href}
+                data-astro-prefetch="hover"
+                aria-current={isSelected ? 'true' : undefined}
+                class={`${baseClasses} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coc-gold ${
+                  isSelected
+                    ? 'border-coc-gold bg-coc-gold/20 text-coc-gold ring-1 ring-coc-gold/60 shadow-inner'
+                    : 'border-white/15 bg-black/30 text-white hover:bg-white/10 hover:border-coc-gold/55'
+                }`}
+              >
+                <span class="text-[11px] font-black tracking-tight">{tf.topLine}</span>
+                <span class={`text-[11px] font-bold mt-0.5 ${isSelected ? 'text-yellow-100' : 'text-white/85'}`}>
+                  {tf.bottomLine}
+                </span>
+              </a>
+            );
+          })}
+        </div>
+      ) : (
+        <div class="text-[11px] font-bold text-white/55 px-1 py-1.5">
+          Previous seasons archive automatically after reset.
+        </div>
+      )}
+    </div>
+  </div>
+</div>
+
+<script>
+  function positionTimeframePopover(forceEvenIfClosed = false) {
+    const trigger = document.getElementById('timeframe-trigger');
+    const popover = document.getElementById('timeframe-popover');
+    if (!trigger || !popover) return;
+    if (!forceEvenIfClosed && !popover.matches(':popover-open')) return;
+
+    const triggerRect = trigger.getBoundingClientRect();
+    const popWidth = popover.offsetWidth || Math.min(window.innerWidth * 0.92, 376);
+    const popHeight = popover.offsetHeight || 220;
+
+    let left = triggerRect.right - popWidth;
+    if (left < 8) left = 8;
+    if (left + popWidth > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - 8 - popWidth);
+    }
+
+    let top = triggerRect.bottom + 8;
+    if (top + popHeight > window.innerHeight - 8 && triggerRect.top - popHeight - 8 >= 8) {
+      top = triggerRect.top - popHeight - 8;
+    }
+
+    popover.style.left = `${left}px`;
+    popover.style.top = `${top}px`;
+  }
+
+  function syncTimeframeState(isOpen: boolean) {
+    const trigger = document.getElementById('timeframe-trigger');
+    if (!trigger) return;
+    trigger.setAttribute('aria-expanded', String(isOpen));
+    const chevron = trigger.querySelector('[data-timeframe-chevron]') as HTMLElement | null;
+    if (chevron) {
+      chevron.style.transform = isOpen ? 'rotate(180deg)' : '';
+    }
+    if (isOpen) {
+      positionTimeframePopover(false);
+    }
+  }
+
+  function wireTimeframePopover() {
+    const popover = document.getElementById('timeframe-popover') as HTMLElement | null;
+    if (!popover || popover.dataset.wired === '1') return;
+    popover.dataset.wired = '1';
+
+    positionTimeframePopover(true);
+
+    popover.addEventListener('beforetoggle', (e: Event) => {
+      const toggleEvent = e as ToggleEvent;
+      if (toggleEvent.newState === 'open') {
+        positionTimeframePopover(true);
+      }
+    });
+
+    popover.addEventListener('toggle', (e: Event) => {
+      const toggleEvent = e as ToggleEvent;
+      syncTimeframeState(toggleEvent.newState === 'open');
+    });
+
+    popover.addEventListener('click', (e) => {
+      const link = (e.target as HTMLElement | null)?.closest('a');
+      if (link && typeof popover.hidePopover === 'function') {
+        try {
+          popover.hidePopover();
+        } catch {}
+      }
+    });
+  }
+
+  if (!(window as any).__cocTimeframeInit) {
+    (window as any).__cocTimeframeInit = true;
+    document.addEventListener('astro:page-load', wireTimeframePopover);
+    document.addEventListener('astro:before-swap', () => {
+      const popover = document.getElementById('timeframe-popover') as HTMLElement | null;
+      if (popover && popover.matches(':popover-open') && typeof popover.hidePopover === 'function') {
+        try {
+          popover.hidePopover();
+        } catch {}
+      }
+    });
+    window.addEventListener('resize', () => positionTimeframePopover(false), { passive: true });
+    window.addEventListener('scroll', () => positionTimeframePopover(false), { passive: true });
+  }
+
+  wireTimeframePopover();
+</script>

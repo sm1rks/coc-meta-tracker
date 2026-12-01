@@ -1,0 +1,40 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import PlayersView from '../../components/PlayersView.astro';
+import { getMetaViews, getTimeframeMeta } from '../../utils/dataUtils';
+import type { TimeframeOption } from '../../types';
+
+export function getStaticPaths() {
+  const views = getMetaViews();
+  if (!views) return [];
+  return views.timeframes
+    .filter((tf) => tf.slug !== '' && tf.kind === 'past-season' && tf.hasTop200)
+    .map((tf) => ({
+      params: { timeframe: tf.slug },
+      props: { currentTimeframe: tf },
+    }));
+}
+
+interface Props {
+  currentTimeframe: TimeframeOption;
+}
+
+const { currentTimeframe } = Astro.props;
+const views = getMetaViews();
+const timeframes = views?.timeframes || [];
+const metaData = views ? getTimeframeMeta(views, currentTimeframe.id) : null;
+const badgeLabel = `FINAL • ${currentTimeframe.label.toUpperCase()}`;
+---
+
+<Layout
+  title={`Top 200 Players (${currentTimeframe.label}) - Clash Tracker`}
+  description={`Final Global Top 200 Legend League standings for the ${currentTimeframe.label} season.`}
+  playersAnalyzed={metaData?.playersAnalyzed || 0}
+  attacksAnalyzed={metaData?.attacksAnalyzed || 0}
+  lastUpdated={metaData?.lastUpdated || ''}
+  activeTab="players"
+  timeframes={timeframes}
+  currentTimeframe={currentTimeframe}
+>
+  <PlayersView metaData={metaData} isArchived={true} badgeLabel={badgeLabel} />
+</Layout>

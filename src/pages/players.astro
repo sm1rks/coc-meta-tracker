@@ -1,22 +1,23 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import Top200Table from '../components/Top200Table.astro';
-import { getMetaData } from '../utils/dataUtils';
- 
-const metaData = getMetaData();
+import PlayersView from '../components/PlayersView.astro';
+import { getMetaViews, getTimeframeMeta } from '../utils/dataUtils';
 
-const topPlayers = metaData?.topPlayers || [];
-const lastUpdated = metaData?.lastUpdated || '';
+const views = getMetaViews();
+const timeframes = views?.timeframes || [];
+const currentTimeframe = timeframes.find((tf) => tf.id === views?.defaultTimeframeId) || timeframes[0];
+const metaData = views && currentTimeframe ? getTimeframeMeta(views, currentTimeframe.id) : null;
 ---
 
-<Layout 
+<Layout
   title="Top 200 Players - Clash Tracker"
   description="Searchable and filterable Global Top 200 Legend League player leaderboard with full armies, heroes, pets, and clan data."
   playersAnalyzed={metaData?.playersAnalyzed || 0}
   attacksAnalyzed={metaData?.attacksAnalyzed || 0}
-  lastUpdated={lastUpdated}
+  lastUpdated={metaData?.lastUpdated || ''}
+  activeTab="players"
+  timeframes={timeframes}
+  currentTimeframe={currentTimeframe}
 >
-  <div class="grid grid-cols-1 gap-6">
-    {topPlayers.length > 0 && <Top200Table players={topPlayers} />}
-  </div>
+  <PlayersView metaData={metaData} isArchived={false} badgeLabel="LIVE" />
 </Layout>

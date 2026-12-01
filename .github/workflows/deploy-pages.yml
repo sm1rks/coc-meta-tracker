@@ -38,6 +38,15 @@ jobs:
             git push
           fi
 
+      - name: Restore Meta History from data-history Branch
+        run: |
+          mkdir -p data/history/daily data/history/seasons
+          if git ls-remote --exit-code --heads origin data-history >/dev/null 2>&1; then
+            git fetch --depth=1 origin data-history
+            git archive FETCH_HEAD | tar -x -C data/history
+            mkdir -p data/history/daily data/history/seasons
+          fi
+
       - name: Fetch Latest Meta Data
         env:
           COC_API_KEY: ${{ secrets.COC_API_KEY }}
@@ -53,6 +62,29 @@ jobs:
 
       - name: Verify Build & Tests
         run: npm test
+
+      - name: Commit & Push Updated Meta History
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin data-history >/dev/null 2>&1; then
+            git fetch --depth=1 origin data-history
+            git branch -f data-history FETCH_HEAD
+          else
+            EMPTY_TREE=$(git hash-object -t tree /dev/null)
+            INIT_COMMIT=$(git commit-tree "$EMPTY_TREE" -m "Initialize data-history branch [skip ci]")
+            git branch -f data-history "$INIT_COMMIT"
+          fi
+          rm -rf /tmp/data-history
+          git worktree add /tmp/data-history data-history
+          find /tmp/data-history -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -r data/history/. /tmp/data-history/
+          git -C /tmp/data-history add -A
+          if ! git -C /tmp/data-history diff --staged --quiet; then
+            git -C /tmp/data-history commit -m "Update Legend Day meta history [skip ci]"
+            git -C /tmp/data-history push origin data-history
+          fi
+          git worktree remove --force /tmp/data-history
 
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v3

@@ -1,6 +1,8 @@
 ---
 import '../styles/global.css';
 import { ClientRouter } from 'astro:transitions';
+import type { TimeframeOption } from '../types';
+import TimeframeSelector from '../components/TimeframeSelector.astro';
 
 interface Props {
   title?: string;
@@ -8,6 +10,9 @@ interface Props {
   playersAnalyzed?: number;
   attacksAnalyzed?: number;
   lastUpdated?: string;
+  activeTab?: 'stats' | 'armies' | 'players';
+  timeframes?: TimeframeOption[];
+  currentTimeframe?: TimeframeOption;
 }
 
 const {
@@ -16,22 +21,47 @@ const {
   playersAnalyzed = 0,
   attacksAnalyzed = 0,
   lastUpdated = '',
+  activeTab,
+  timeframes = [],
+  currentTimeframe,
 } = Astro.props;
 
 const currentPath = Astro.url.pathname;
 const basePath = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
+const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
 
-const navLinks = [
-  { href: `${basePath}`, label: "Stats" },
-  { href: `${basePath}armies/`, label: "Armies" },
-  { href: `${basePath}players/`, label: "Top 200" },
+const resolvedTab: 'stats' | 'armies' | 'players' = activeTab
+  ? activeTab
+  : normalizedCurrent.endsWith('/armies')
+    ? 'armies'
+    : normalizedCurrent.endsWith('/players')
+      ? 'players'
+      : 'stats';
+
+const tfSlugPrefix = currentTimeframe?.slug ? `${basePath}${currentTimeframe.slug}/` : basePath;
+const playersHref =
+  currentTimeframe?.kind === 'past-season' && currentTimeframe.hasTop200
+    ? `${basePath}${currentTimeframe.slug}/players/`
+    : `${basePath}players/`;
+
+const navLinks: { key: 'stats' | 'armies' | 'players'; href: string; label: string }[] = [
+  { key: 'stats', href: tfSlugPrefix, label: "Stats" },
+  { key: 'armies', href: `${tfSlugPrefix}armies/`, label: "Armies" },
+  { key: 'players', href: playersHref, label: "Top 200" },
 ];
+
+const subtitleText = currentTimeframe
+  ? currentTimeframe.kind === 'past-season'
+    ? `Legend League • ${currentTimeframe.label} Final`
+    : currentTimeframe.kind === 'rolling'
+      ? `Legend League • Past ${currentTimeframe.label}`
+      : `Legend League • ${currentTimeframe.label} Season`
+  : 'Legend League • Season Top 200';
 
 const siteOrigin = Astro.site ? Astro.site.origin : 'https://sm1rks.github.io';
 const canonicalUrl = new URL(Astro.url.pathname, siteOrigin).href;
 const socialImageUrl = new URL(`${basePath}icons/Icon_HV_Super_Troops.webp`, siteOrigin).href;
 const placeholderIconUrl = `${basePath}icons/placeholder.webp`;
-const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
 ---
 
 <html lang="en">
@@ -92,9 +122,11 @@ const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
     <!-- Vibrant decorative background -->
     <div class="fixed inset-0 bg-gradient-to-br from-coc-blue/20 to-coc-gold/10 -z-10" aria-hidden="true"></div>
     
-    <header class="bg-gradient-to-b from-coc-dark to-slate-800 border-b-8 border-coc-gold shadow-2xl relative overflow-hidden">
-      <div class="absolute -right-20 -top-20 w-64 h-64 bg-coc-gold/20 rounded-full blur-3xl" aria-hidden="true"></div>
-      <div class="absolute -left-20 -bottom-20 w-64 h-64 bg-coc-blue/20 rounded-full blur-3xl" aria-hidden="true"></div>
+    <header class="bg-gradient-to-b from-coc-dark to-slate-800 border-b-8 border-coc-gold shadow-2xl relative">
+      <div class="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
+        <div class="absolute -right-20 -top-20 w-64 h-64 bg-coc-gold/20 rounded-full blur-3xl"></div>
+        <div class="absolute -left-20 -bottom-20 w-64 h-64 bg-coc-blue/20 rounded-full blur-3xl"></div>
+      </div>
       
       <div class="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6 relative z-10 p-6 pb-4">
         <div class="flex items-center gap-4 md:gap-6">
@@ -105,7 +137,7 @@ const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
             <h1 class="text-3xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-coc-gold to-yellow-200 drop-shadow-sm tracking-tight m-0">
               META TRACKER
             </h1>
-            <div class="text-coc-panel/90 font-bold tracking-widest text-[10px] md:text-sm mt-0.5 md:mt-1 uppercase">Legend League • Season Top 200</div>
+            <div class="text-coc-panel/90 font-bold tracking-widest text-[10px] md:text-sm mt-0.5 md:mt-1 uppercase">{subtitleText}</div>
           </div>
         </div>
         
@@ -132,10 +164,9 @@ const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
       </div>
 
       <!-- Navigation Bar -->
-      <nav aria-label="Primary" class="max-w-6xl mx-auto px-6 pb-0 flex flex-wrap gap-2 md:gap-3 justify-center md:justify-start relative z-10">
+      <nav aria-label="Primary" class="max-w-6xl mx-auto px-6 pb-0 flex flex-wrap items-end gap-2 md:gap-3 justify-center md:justify-start relative z-10">
         {navLinks.map((link) => {
-          const normalizedTarget = link.href.replace(/\/$/, '') || '/';
-          const isActive = normalizedCurrent === normalizedTarget;
+          const isActive = resolvedTab === link.key;
           return (
             <a 
               href={link.href}
@@ -151,6 +182,15 @@ const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
             </a>
           );
         })}
+
+        {currentTimeframe && timeframes.length > 0 && (
+          <TimeframeSelector
+            timeframes={timeframes}
+            currentTimeframe={currentTimeframe}
+            activeTab={resolvedTab}
+            basePath={basePath}
+          />
+        )}
       </nav>
     </header>
 
@@ -178,7 +218,7 @@ const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
     </footer>
 
     <!-- Shared Global Tooltip Element -->
-    <div id="global-tooltip" role="tooltip" aria-hidden="true" class="fixed hidden bg-black/90 text-white text-[10px] font-black rounded px-2.5 py-1 z-[100] shadow-xl pointer-events-none transition-opacity duration-150 motion-reduce:transition-none transform -translate-x-1/2 -translate-y-full opacity-0"></div>
+    <div id="global-tooltip" popover="manual" role="tooltip" aria-hidden="true" class="fixed inset-auto m-0 border-0 hidden bg-black/90 text-white text-[10px] font-black rounded px-2.5 py-1 z-[150] shadow-xl pointer-events-none transition-opacity duration-150 motion-reduce:transition-none transform -translate-x-1/2 -translate-y-full opacity-0"></div>
 
     <script>
       const copyTimers = new WeakMap<HTMLElement, number>();
@@ -187,8 +227,16 @@ const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
       function hideTooltip() {
         const tooltip = document.getElementById('global-tooltip');
         if (tooltip) {
+          if (typeof tooltip.hidePopover === 'function') {
+            try {
+              if (tooltip.matches(':popover-open')) {
+                tooltip.hidePopover();
+              }
+            } catch {}
+          }
           tooltip.style.opacity = '0';
           tooltip.style.display = 'none';
+          tooltip.classList.add('hidden');
           tooltip.setAttribute('aria-hidden', 'true');
         }
         currentTooltipTarget = null;
@@ -202,8 +250,17 @@ const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
         currentTooltipTarget = target;
         tooltip.textContent = tooltipText;
         tooltip.setAttribute('aria-hidden', 'false');
+        tooltip.classList.remove('hidden');
         tooltip.style.display = 'block';
         tooltip.style.opacity = '1';
+        if (typeof tooltip.showPopover === 'function') {
+          try {
+            if (tooltip.matches(':popover-open')) {
+              tooltip.hidePopover();
+            }
+            tooltip.showPopover();
+          } catch {}
+        }
 
         const rect = target.getBoundingClientRect();
         const tooltipWidth = tooltip.offsetWidth;
@@ -298,7 +355,9 @@ const normalizedCurrent = currentPath.replace(/\/$/, '') || '/';
         // Touch/tap tooltip toggle for non-interactive icon tiles
         const tooltipTarget = (e.target as HTMLElement | null)?.closest('[data-tooltip]') as HTMLElement | null;
         if (tooltipTarget && !tooltipTarget.closest('a, button, summary, input, select')) {
-          if (currentTooltipTarget === tooltipTarget && document.getElementById('global-tooltip')?.style.display === 'block') {
+          const tooltipEl = document.getElementById('global-tooltip');
+          const isTooltipOpen = tooltipEl?.matches(':popover-open') || tooltipEl?.style.display === 'block';
+          if (currentTooltipTarget === tooltipTarget && isTooltipOpen) {
             hideTooltip();
           } else {
             showTooltip(tooltipTarget);

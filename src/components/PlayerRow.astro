@@ -7,9 +7,10 @@ import type { PlayerData } from '../types';
 export interface Props {
   player: PlayerData;
   hideArmyTitle?: boolean;
+  hideBattlelog?: boolean;
 }
 
-const { player, hideArmyTitle = false } = Astro.props;
+const { player, hideArmyTitle = false, hideBattlelog = false } = Astro.props;
 
 const getRankBadgeClasses = (rank: number) => {
   if (rank === 1) {
@@ -52,6 +53,7 @@ const searchIndex = [
   .toLowerCase();
 
 const totalRankedBattles = (player.attackCount || 0) + (player.defenseCount || 0);
+const showBattlelog = !hideBattlelog && totalRankedBattles > 0;
 const battlelogsUrl = `${basePath}battlelogs.json`;
 const atkHitRate = player.attackCount && player.attackCount > 0
   ? ((player.threeStarCount || 0) / player.attackCount) * 100
@@ -133,7 +135,7 @@ const atkHitRate = player.attackCount && player.attackCount > 0
         </div>
       )}
 
-      {totalRankedBattles > 0 && (
+      {showBattlelog && (
         <button
           type="button"
           data-battlelog-toggle={player.tag}
@@ -164,7 +166,7 @@ const atkHitRate = player.attackCount && player.attackCount > 0
     />
   </div>
 
-  {totalRankedBattles > 0 && (
+  {showBattlelog && (
     <div data-battlelog-panel={player.tag} class="hidden mt-2.5 pt-2.5 border-t border-[#c4a481]/60 w-full"></div>
   )}
 </div>

@@ -12,9 +12,10 @@ interface Props {
   noScroll?: boolean;
   armies: ArmyData[];
   players?: PlayerData[];
+  isArchived?: boolean;
 }
 
-const { armies, title = "Top Army Types", noScroll = false, players = [] } = Astro.props;
+const { armies, title = "Top Army Types", noScroll = false, players = [], isArchived = false } = Astro.props;
 
 // Group armies by core name
 const groupsMap = new Map<string, {
@@ -172,7 +173,7 @@ const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: 
           <div class="p-2 sm:p-3 border-t border-[#c4a481]/50 bg-[#fbf6ea] space-y-2.5 sm:space-y-3 cursor-default">
             {group.variants.map((variant) => {
               const variantPlayers = players.filter(p => p.armyType === variant.name);
-              const templateArmyLink = variantPlayers.find(p => p.armyLink)?.armyLink;
+              const templateArmyLink = variant.armyLink || variantPlayers.find(p => p.armyLink)?.armyLink;
               const variantThreeStarRate = variant.threeStarRate !== undefined
                 ? variant.threeStarRate
                 : (variant.battlesCount && variant.threeStarCount !== undefined
@@ -251,7 +252,7 @@ const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: 
                       </summary>
                       <div class="p-1.5 sm:p-2 border-t border-[#c4a481]/40 bg-white/50 space-y-2 cursor-default font-sans">
                         {variantPlayers.map(player => (
-                          <PlayerRow player={player} hideArmyTitle={true} />
+                          <PlayerRow player={player} hideArmyTitle={true} hideBattlelog={isArchived} />
                         ))}
                       </div>
                     </details>

@@ -14,12 +14,40 @@ const readDistHtml = (...segments) => {
   return fs.readFileSync(filePath, 'utf-8');
 };
 
+const getActiveViews = () => {
+  const viewsPath = path.join(__dirname, '..', 'data', 'meta-views.json');
+  if (fs.existsSync(viewsPath)) {
+    return JSON.parse(fs.readFileSync(viewsPath, 'utf-8'));
+  }
+  return null;
+};
+
 test('E2E: Build artifacts exist', () => {
   assert.ok(fs.existsSync(distDir), 'dist/ directory exists. Did you run build?');
   assert.ok(fs.existsSync(path.join(distDir, 'index.html')), 'index.html exists');
   assert.ok(fs.existsSync(path.join(distDir, 'players', 'index.html')), 'players/index.html exists');
   assert.ok(fs.existsSync(path.join(distDir, 'armies', 'index.html')), 'armies/index.html exists');
   assert.ok(fs.existsSync(path.join(distDir, '404.html')), '404.html exists');
+
+  const views = getActiveViews();
+  const timeframes = views?.timeframes || [
+    { id: '7d', slug: '7d', isAvailable: false },
+    { id: '14d', slug: '14d', isAvailable: false },
+    { id: '30d', slug: '30d', isAvailable: false },
+  ];
+
+  for (const tf of timeframes) {
+    if (!tf.slug) continue;
+    const statsOut = path.join(distDir, tf.slug, 'index.html');
+    const armiesOut = path.join(distDir, tf.slug, 'armies', 'index.html');
+    if (tf.isAvailable === false) {
+      assert.ok(!fs.existsSync(statsOut), `${tf.slug}/index.html must NOT exist while unavailable`);
+      assert.ok(!fs.existsSync(armiesOut), `${tf.slug}/armies/index.html must NOT exist while unavailable`);
+    } else {
+      assert.ok(fs.existsSync(statsOut), `${tf.slug}/index.html exists`);
+      assert.ok(fs.existsSync(armiesOut), `${tf.slug}/armies/index.html exists`);
+    }
+  }
 });
 
 test('E2E: Homepage Feature Coverage', () => {
@@ -129,4 +157,29 @@ test('E2E: Placeholder Asset and Fallback Handlers', () => {
 
   const html = readDistHtml('index.html');
   assert.ok(html.includes('placeholder.webp'), 'HTML pages must include fallback to placeholder.webp');
+});
+
+test('E2E: Lolalytics-style Timeframe Selector & Routing', () => {
+  const indexHtml = readDistHtml('index.html');
+  assert.ok(indexHtml.includes('id="timeframe-trigger"'), 'Timeframe trigger button must be rendered');
+  assert.ok(indexHtml.includes('id="timeframe-popover"'), 'Timeframe popover panel must be rendered');
+  assert.ok(indexHtml.includes('popover="auto"'), 'Timeframe panel must use native popover="auto"');
+  assert.ok(indexHtml.includes('popover="manual"'), 'Global tooltip must use popover="manual" to stay above top-layer popovers');
+  assert.ok(indexHtml.includes('inset-auto'), 'Timeframe popover resets UA inset:0 to avoid top-left flash');
+  assert.ok(indexHtml.includes('Past Seasons'), 'Past Seasons section must be rendered in popover');
+
+  const views = getActiveViews();
+  const rolling7d = views?.timeframes?.find((t) => t.id === '7d');
+  if (rolling7d && rolling7d.isAvailable !== false) {
+    const sevenDayStats = readDistHtml('7d', 'index.html');
+    assert.ok(sevenDayStats.includes('href="/coc-meta-tracker/7d/armies/"'), '7d Stats links Armies tab to /7d/armies/');
+    assert.ok(sevenDayStats.includes('href="/coc-meta-tracker/players/"'), '7d Stats keeps Top 200 tab pointing to live /players/');
+  } else {
+    assert.ok(indexHtml.includes('aria-disabled="true"'), 'Unavailable rolling buttons are disabled on homepage');
+    assert.ok(indexHtml.includes('days of data'), 'Unavailable rolling buttons expose progress tooltip');
+  }
+
+  const playersHtml = readDistHtml('players', 'index.html');
+  assert.ok(playersHtml.includes('LIVE'), 'Live Top 200 header renders LIVE badge');
+  assert.ok(playersHtml.includes('aria-disabled="true"'), 'Rolling window tiles are disabled on Live Top 200');
 });

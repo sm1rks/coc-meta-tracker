@@ -1,0 +1,39 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import ArmiesView from '../../components/ArmiesView.astro';
+import { getMetaViews, getTimeframeMeta } from '../../utils/dataUtils';
+import type { TimeframeOption } from '../../types';
+
+export function getStaticPaths() {
+  const views = getMetaViews();
+  if (!views) return [];
+  return views.timeframes
+    .filter((tf) => tf.slug !== '' && tf.isAvailable !== false)
+    .map((tf) => ({
+      params: { timeframe: tf.slug },
+      props: { currentTimeframe: tf },
+    }));
+}
+
+interface Props {
+  currentTimeframe: TimeframeOption;
+}
+
+const { currentTimeframe } = Astro.props;
+const views = getMetaViews();
+const timeframes = views?.timeframes || [];
+const metaData = views ? getTimeframeMeta(views, currentTimeframe.id) : null;
+---
+
+<Layout
+  title={`Top Armies (${currentTimeframe.label}) - Clash Tracker`}
+  description={`Breakdown of top Clash of Clans Legend League armies for ${currentTimeframe.label}.`}
+  playersAnalyzed={metaData?.playersAnalyzed || 0}
+  attacksAnalyzed={metaData?.attacksAnalyzed || 0}
+  lastUpdated={metaData?.lastUpdated || ''}
+  activeTab="armies"
+  timeframes={timeframes}
+  currentTimeframe={currentTimeframe}
+>
+  <ArmiesView metaData={metaData} isArchived={Boolean(metaData?.isArchived)} />
+</Layout>

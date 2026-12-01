@@ -4,8 +4,28 @@ import 'dotenv/config';
 import { EquipmentMap, HeroMap } from '../src/data/equipmentMap.js';
 import { TroopMap, SpellMap, PetMap, ALL_SIEGE_MACHINES, ALL_SUPER_TROOPS, ALL_SQUADS } from '../src/data/UnitMap.js';
 import { resolveTroopHousingSpace, expandSquadTroops } from '../src/utils/squadUtils.js';
-import { applyTrends, buildMetaSummary, isValidTrendBaseline, type MetaSummary } from '../src/utils/trendUtils.js';
-import type { BattleEntry, ClanCastleComboStat, MetaData } from '../src/types.js';
+import { buildMetaSummary, isValidTrendBaseline, type MetaSummary } from '../src/utils/trendUtils.js';
+import {
+  addDaysToIsoDate,
+  buildMetaViews,
+  createEmptyDailySnapshot,
+  detectCurrentSeasonId,
+  getLegendDayFromMs,
+  mergeFinalSeasonRankings,
+  mergeSnapshotsToSeasonArchive,
+  parseCocTimestampMs,
+  pruneOldDailySnapshots,
+  resolveDaySeasonId,
+  shouldUpdateDailySnapshot,
+  type ArchivedSeasonBundle,
+  type ArmySampleComp,
+  type DailySnapshot,
+  type HistoryIndex,
+  type LatestTop200Cache,
+  type SeasonArchiveStats,
+  type SeasonTop200Archive,
+} from '../src/utils/historyUtils.js';
+import type { BattleEntry, MetaData, PlayerData } from '../src/types.js';
 
 // Dynamically build housing space lookup from static_data.json
 const staticDataPath = path.join(process.cwd(), 'data', 'static_data.json');
@@ -671,16 +691,49 @@ async function fetchMeta() {
       await autoDiscoverEquipment(unmappedEquipment, EquipmentMap, HeroMap, KNOWN_EQUIPMENT, stats);
     }
 
-    const globalArmyBattlesCount: Record<string, number> = {};
-    const globalArmyThreeStarsCount: Record<string, number> = {};
+    const sortBySpaceDesc = (
+      counts: Record<string, number>,
+      spaceMap: Record<string, number>,
+      excludeSiege = false
+    ): { name: string; count: number }[] =>
+      Object.entries(counts)
+        .filter(([name]) => !excludeSiege || !ALL_SIEGE_MACHINES.has(name))
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => {
+          const spaceDiff = b.count * (spaceMap[b.name] ?? 1) - a.count * (spaceMap[a.name] ?? 1);
+          return spaceDiff !== 0 ? spaceDiff : b.count - a.count;
+        });
+
+    const nowIso = new Date().toISOString();
+    const todayLegendDay = getLegendDayFromMs(Date.now());
+    const prevSeasonIds: (string | undefined)[] = results.map(
+      (r) => r.profile?.legendStatistics?.previousSeason?.id
+    );
+    const { currentSeasonId } = detectCurrentSeasonId(prevSeasonIds, todayLegendDay);
+
+    const dayBuckets: Record<string, DailySnapshot> = {};
+    const dayPlayerTags: Record<string, Set<string>> = {};
+    const dayArmyPlayerTags: Record<string, Record<string, Set<string>>> = {};
+    const daySampleRank: Record<string, Record<string, number>> = {};
+
+    const getDayBucket = (legendDay: string): DailySnapshot => {
+      if (!dayBuckets[legendDay]) {
+        dayBuckets[legendDay] = createEmptyDailySnapshot(legendDay, currentSeasonId, nowIso);
+        dayPlayerTags[legendDay] = new Set<string>();
+        dayArmyPlayerTags[legendDay] = {};
+        daySampleRank[legendDay] = {};
+      }
+      return dayBuckets[legendDay];
+    };
+
     const battlelogsByTag: Record<string, BattleEntry[]> = {};
 
     for (const { tag, battlelog, profile } of results) {
       stats.playersAnalyzed++;
       const rankingPlayer = rankingsPlayersMap.get(tag);
       if (!rankingPlayer) continue;
+      const playerRank = rankingPlayer.rank || 9999;
 
-      const playerSuperTroops = new Set<string>();
       const playerBattles: BattleEntry[] = [];
       let playerAttackCount = 0;
       let playerThreeStarCount = 0;
@@ -716,10 +769,9 @@ async function fetchMeta() {
           playerBattles.sort((a, b) => b.battleTimestamp.localeCompare(a.battleTimestamp));
           battlelogsByTag[tag] = playerBattles;
           
-          const playerArmies: Record<string, number> = {};
           const playerArmyRecencyScores: Record<string, number> = {};
-          const playerArmyThreeStars: Record<string, number> = {};
           const playerHeroData: Record<string, any[]> = {};
+          const playerDaysByArmy: Record<string, Set<string>> = {};
 
           let rankedAttackIdx = 0;
           for (const attack of rankedAttacks) {
@@ -727,6 +779,12 @@ async function fetchMeta() {
 
             const recencyWeight = Math.pow(0.9, rankedAttackIdx++);
             stats.attacksAnalyzed++;
+
+            const attackMs = parseCocTimestampMs(attack.battleTimestamp);
+            const legendDay = attackMs !== null ? getLegendDayFromMs(attackMs) : todayLegendDay;
+            const bucket = getDayBucket(legendDay);
+            bucket.attacksAnalyzed++;
+            dayPlayerTags[legendDay].add(tag);
 
             const parsed = parseArmyShareCode(attack.armyShareCode);
             const {
@@ -748,45 +806,46 @@ async function fetchMeta() {
 
             const isThreeStar = attack.stars === 3;
             for (const h of parsedHeroes) {
-              if (!stats.heroes[h.hero]) {
-                stats.heroes[h.hero] = { count: 0 };
-                stats.equipments[h.hero] = {};
-                stats.combos[h.hero] = {};
-                stats.pets[h.hero] = {};
+              if (!bucket.heroes[h.hero]) {
+                bucket.heroes[h.hero] = { count: 0 };
               }
-              stats.heroes[h.hero].count++;
+              if (!bucket.equipments[h.hero]) bucket.equipments[h.hero] = {};
+              if (!bucket.combos[h.hero]) bucket.combos[h.hero] = {};
+              if (!bucket.pets[h.hero]) bucket.pets[h.hero] = {};
+
+              bucket.heroes[h.hero].count++;
               for (const eqName of h.eqNames) {
-                stats.equipments[h.hero][eqName] = (stats.equipments[h.hero][eqName] || 0) + 1;
+                bucket.equipments[h.hero][eqName] = (bucket.equipments[h.hero][eqName] || 0) + 1;
               }
               if (h.combo) {
-                recordStarStat(stats.combos[h.hero], h.combo, isThreeStar);
+                recordStarStat(bucket.combos[h.hero], h.combo, isThreeStar);
               }
               if (h.pet) {
-                recordStarStat(stats.pets[h.hero], h.pet, isThreeStar);
+                recordStarStat(bucket.pets[h.hero], h.pet, isThreeStar);
               }
             }
 
             // Track global siege machine usage
             const deployedSiegeMachines = Object.entries(allTroopCounts).filter(([name]) => ALL_SIEGE_MACHINES.has(name));
             for (const [smName] of deployedSiegeMachines) {
-              recordStarStat(stats.siegeMachines, smName, isThreeStar);
+              recordStarStat(bucket.siegeMachines, smName, isThreeStar);
             }
 
-            // Collect super troops from the parsed attack (only from the main army)
-            const attackSuperTroops = Object.keys(mainTroopCounts).filter(name => ALL_SUPER_TROOPS.has(name));
+            // Track global super troop usage per attack
+            const attackSuperTroops = new Set(Object.keys(mainTroopCounts).filter(name => ALL_SUPER_TROOPS.has(name)));
             for (const st of attackSuperTroops) {
-              playerSuperTroops.add(st);
+              bucket.superTroops[st] = (bucket.superTroops[st] || 0) + 1;
             }
 
             // Track global squad usage per attack
             const deployedSquads = Object.keys(mainTroopCounts).filter(name => ALL_SQUADS.has(name));
             for (const sqName of deployedSquads) {
-              recordStarStat(stats.squads, sqName, isThreeStar);
+              recordStarStat(bucket.squads, sqName, isThreeStar);
             }
 
             // Track global main spell usage per attack
             for (const spName of Object.keys(mainSpellCounts)) {
-              recordStarStat(stats.spells, spName, isThreeStar);
+              recordStarStat(bucket.spells, spName, isThreeStar);
             }
 
             // Track Clan Castle troop combos (excluding siege machines) & CC spells
@@ -799,21 +858,62 @@ async function fetchMeta() {
               });
             if (ccUnits.length > 0) {
               const ccKey = ccUnits.map(u => `${u.count}x${u.name}`).join(' + ');
-              if (!stats.ccTroopCombos[ccKey]) {
-                stats.ccTroopCombos[ccKey] = { units: ccUnits, count: 0, threeStars: 0 };
+              if (!bucket.ccTroopCombos[ccKey]) {
+                bucket.ccTroopCombos[ccKey] = { units: ccUnits, count: 0, threeStars: 0 };
               }
-              stats.ccTroopCombos[ccKey].count++;
-              if (isThreeStar) stats.ccTroopCombos[ccKey].threeStars++;
+              bucket.ccTroopCombos[ccKey].count++;
+              if (isThreeStar) bucket.ccTroopCombos[ccKey].threeStars++;
             }
             for (const ccSpName of Object.keys(ccSpellCounts)) {
-              recordStarStat(stats.ccSpells, ccSpName, isThreeStar);
+              recordStarStat(bucket.ccSpells, ccSpName, isThreeStar);
             }
 
-            playerArmies[armyType] = (playerArmies[armyType] || 0) + 1;
-            playerArmyRecencyScores[armyType] = (playerArmyRecencyScores[armyType] || 0) + recencyWeight;
-            if (attack.stars === 3) {
-              playerArmyThreeStars[armyType] = (playerArmyThreeStars[armyType] || 0) + 1;
+            // Track per-army stats inside this Legend Day bucket
+            if (!bucket.armies[armyType]) {
+              bucket.armies[armyType] = {
+                battlesCount: 0,
+                threeStarCount: 0,
+                playerTags: [],
+                heroes: {},
+                troopTotals: {},
+              };
+              dayArmyPlayerTags[legendDay][armyType] = new Set<string>();
             }
+            const dayArmy = bucket.armies[armyType];
+            dayArmy.battlesCount++;
+            if (isThreeStar) dayArmy.threeStarCount++;
+            dayArmyPlayerTags[legendDay][armyType].add(tag);
+
+            for (const h of attackHeroes) {
+              if (!dayArmy.heroes[h.hero]) {
+                dayArmy.heroes[h.hero] = { count: 0, equipments: {}, pets: {} };
+              }
+              dayArmy.heroes[h.hero].count++;
+              if (h.combo) {
+                dayArmy.heroes[h.hero].equipments[h.combo] = (dayArmy.heroes[h.hero].equipments[h.combo] || 0) + 1;
+              }
+              if (h.pet) {
+                dayArmy.heroes[h.hero].pets[h.pet] = (dayArmy.heroes[h.hero].pets[h.pet] || 0) + 1;
+              }
+            }
+            for (const [tName, tCount] of Object.entries(allTroopCounts) as [string, number][]) {
+              dayArmy.troopTotals[tName] = (dayArmy.troopTotals[tName] || 0) + tCount;
+            }
+            if (!dayArmy.sampleComp || playerRank < (daySampleRank[legendDay][armyType] ?? Infinity)) {
+              daySampleRank[legendDay][armyType] = playerRank;
+              dayArmy.sampleComp = {
+                armyLink: `https://link.clashofclans.com/en?action=CopyArmy&army=${attack.armyShareCode}`,
+                troops: sortBySpaceDesc(mainTroopCounts, TROOP_HOUSING_SPACES, true),
+                spells: sortBySpaceDesc(mainSpellCounts, SPELL_HOUSING_SPACES),
+                ccTroops: sortBySpaceDesc(ccTroopCounts, TROOP_HOUSING_SPACES, true),
+                ccSpells: sortBySpaceDesc(ccSpellCounts, SPELL_HOUSING_SPACES),
+              };
+            }
+
+            if (!playerDaysByArmy[armyType]) playerDaysByArmy[armyType] = new Set<string>();
+            playerDaysByArmy[armyType].add(legendDay);
+
+            playerArmyRecencyScores[armyType] = (playerArmyRecencyScores[armyType] || 0) + recencyWeight;
             if (!playerHeroData[armyType]) playerHeroData[armyType] = [];
             playerHeroData[armyType].push({
               heroes: attackHeroes,
@@ -827,16 +927,9 @@ async function fetchMeta() {
             });
           }
 
-          for (const st of playerSuperTroops) {
-            stats.superTroops[st] = (stats.superTroops[st] || 0) + 1;
-          }
-
           let mainArmyType = null;
           let maxScore = -1;
-          for (const [aType, count] of Object.entries(playerArmies)) {
-            globalArmyBattlesCount[aType] = (globalArmyBattlesCount[aType] || 0) + count;
-            globalArmyThreeStarsCount[aType] = (globalArmyThreeStarsCount[aType] || 0) + (playerArmyThreeStars[aType] || 0);
-            const score = playerArmyRecencyScores[aType] || count;
+          for (const [aType, score] of Object.entries(playerArmyRecencyScores)) {
             if (score > maxScore) {
               maxScore = score;
               mainArmyType = aType;
@@ -928,6 +1021,28 @@ async function fetchMeta() {
             armyLink = `https://link.clashofclans.com/en?action=CopyArmy&army=${bestAttack.shareCode}`;
           }
 
+          const reconstructedTroops = bestAttack ? sortBySpaceDesc(bestAttack.mainTroopCounts, TROOP_HOUSING_SPACES, true) : [];
+          const reconstructedSpells = bestAttack ? sortBySpaceDesc(bestAttack.mainSpellCounts, SPELL_HOUSING_SPACES) : [];
+          const reconstructedCcTroops = bestAttack ? sortBySpaceDesc(bestAttack.ccTroopCounts, TROOP_HOUSING_SPACES, true) : [];
+          const reconstructedCcSpells = bestAttack ? sortBySpaceDesc(bestAttack.ccSpellCounts, SPELL_HOUSING_SPACES) : [];
+
+          if (mainArmyType && bestAttack) {
+            const mergedSample: ArmySampleComp = {
+              armyLink: armyLink || undefined,
+              troops: reconstructedTroops,
+              spells: reconstructedSpells,
+              ccTroops: reconstructedCcTroops,
+              ccSpells: reconstructedCcSpells,
+            };
+            for (const day of playerDaysByArmy[mainArmyType] || []) {
+              const dayArmy = dayBuckets[day]?.armies[mainArmyType];
+              if (dayArmy && playerRank <= (daySampleRank[day][mainArmyType] ?? Infinity)) {
+                daySampleRank[day][mainArmyType] = playerRank;
+                dayArmy.sampleComp = mergedSample;
+              }
+            }
+          }
+
           stats.topPlayersList.push({
             rank: rankingPlayer.rank || 0,
             name: rankingPlayer.name,
@@ -949,234 +1064,197 @@ async function fetchMeta() {
             siegeMachine: bestSiegeMachine,
             superTroops: bestSuperTroops,
             armyLink: armyLink,
-            troops: bestAttack ? Object.entries(bestAttack.mainTroopCounts as Record<string, number>)
-              .filter(([name]) => !ALL_SIEGE_MACHINES.has(name))
-              .map(([name, count]) => ({ name, count: count as number }))
-              .sort((a: { name: string; count: number }, b: { name: string; count: number }) => {
-                const spaceA = a.count * (TROOP_HOUSING_SPACES[a.name] ?? 1);
-                const spaceB = b.count * (TROOP_HOUSING_SPACES[b.name] ?? 1);
-                if (spaceB !== spaceA) return spaceB - spaceA;
-                return b.count - a.count;
-              }) : [],
-            spells: bestAttack ? Object.entries(bestAttack.mainSpellCounts as Record<string, number>)
-              .map(([name, count]) => ({ name, count: count as number }))
-              .sort((a: { name: string; count: number }, b: { name: string; count: number }) => {
-                const spaceA = a.count * (SPELL_HOUSING_SPACES[a.name] ?? 1);
-                const spaceB = b.count * (SPELL_HOUSING_SPACES[b.name] ?? 1);
-                if (spaceB !== spaceA) return spaceB - spaceA;
-                return b.count - a.count;
-              }) : [],
-            ccTroops: bestAttack ? Object.entries(bestAttack.ccTroopCounts as Record<string, number>)
-              .filter(([name]) => !ALL_SIEGE_MACHINES.has(name))
-              .map(([name, count]) => ({ name, count: count as number }))
-              .sort((a: { name: string; count: number }, b: { name: string; count: number }) => {
-                const spaceA = a.count * (TROOP_HOUSING_SPACES[a.name] ?? 1);
-                const spaceB = b.count * (TROOP_HOUSING_SPACES[b.name] ?? 1);
-                if (spaceB !== spaceA) return spaceB - spaceA;
-                return b.count - a.count;
-              }) : [],
-            ccSpells: bestAttack ? Object.entries(bestAttack.ccSpellCounts as Record<string, number>)
-              .map(([name, count]) => ({ name, count: count as number }))
-              .sort((a: { name: string; count: number }, b: { name: string; count: number }) => {
-                const spaceA = a.count * (SPELL_HOUSING_SPACES[a.name] ?? 1);
-                const spaceB = b.count * (SPELL_HOUSING_SPACES[b.name] ?? 1);
-                if (spaceB !== spaceA) return spaceB - spaceA;
-                return b.count - a.count;
-              }) : []
+            troops: reconstructedTroops,
+            spells: reconstructedSpells,
+            ccTroops: reconstructedCcTroops,
+            ccSpells: reconstructedCcSpells,
           });
-
-          if (mainArmyType) {
-            if (!stats.armies[mainArmyType]) {
-              stats.armies[mainArmyType] = { count: 0, battlesCount: 0, playerTags: new Set(), heroes: {}, troopTotals: {} };
-            }
-            stats.armies[mainArmyType].count++;
-            stats.armies[mainArmyType].playerTags.add(tag);
-
-            for (const { heroes: attackHeroes, troopCounts: attackTroops } of playerHeroData[mainArmyType]) {
-              // Track heroes
-              for (const h of attackHeroes) {
-                if (!stats.armies[mainArmyType].heroes[h.hero]) {
-                  stats.armies[mainArmyType].heroes[h.hero] = { count: 0, equipments: {}, pets: {} };
-                }
-                stats.armies[mainArmyType].heroes[h.hero].count++;
-                if (h.combo) {
-                  stats.armies[mainArmyType].heroes[h.hero].equipments[h.combo] = (stats.armies[mainArmyType].heroes[h.hero].equipments[h.combo] || 0) + 1;
-                }
-                if (h.pet) {
-                  stats.armies[mainArmyType].heroes[h.hero].pets[h.pet] = (stats.armies[mainArmyType].heroes[h.hero].pets[h.pet] || 0) + 1;
-                }
-              }
-              // Track all troops by total count
-              for (const [tName, tCount] of Object.entries(attackTroops) as [string, number][]) {
-                stats.armies[mainArmyType].troopTotals[tName] = (stats.armies[mainArmyType].troopTotals[tName] || 0) + tCount;
-              }
-            }
-          }
         }
       }
       
-      // We no longer delay because of concurrency control, but we must close out the loop
-      // Wait, there is no loop, all results are processed at once now!
+    // Finalize playerTag arrays on dayBuckets
+    for (const [day, bucket] of Object.entries(dayBuckets)) {
+      bucket.playerTags = Array.from(dayPlayerTags[day] || []);
+      bucket.playersAnalyzed = bucket.playerTags.length;
+      for (const [aType, dayArmy] of Object.entries(bucket.armies)) {
+        dayArmy.playerTags = Array.from(dayArmyPlayerTags[day]?.[aType] || []);
+      }
+    }
 
     // Sort top players
     stats.topPlayersList.sort((a, b) => a.rank - b.rank);
 
-    // Format output
-    const formattedArmies = [];
-    for (const [armyName, armyStat] of Object.entries(stats.armies)) {
-      const topHeroes = Object.entries(armyStat.heroes)
-        .sort((a, b) => b[1].count - a[1].count)
-        .slice(0, 4)
-        .map(([hName, hStat]) => {
-           const topEq = Object.entries(hStat.equipments).sort((a,b) => b[1] - a[1])[0]?.[0] || null;
-           const topPet = Object.entries(hStat.pets).sort((a,b) => b[1] - a[1])[0]?.[0] || null;
-           return { name: hName, equipment: topEq, pet: topPet };
-        });
-      // Top 2 super troops used in this army
-      const topSecondaryTroops = Object.entries(armyStat.troopTotals)
-        .filter(([name]) => ALL_SUPER_TROOPS.has(name))
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 2)
-        .map(([name]) => name);
+    // Persist Legend Day history & season archives under data/history/
+    const historyDir = path.join(dir, 'history');
+    const dailyDir = path.join(historyDir, 'daily');
+    const seasonsDir = path.join(historyDir, 'seasons');
+    fs.mkdirSync(dailyDir, { recursive: true });
+    fs.mkdirSync(seasonsDir, { recursive: true });
 
-      const topSiegeMachine = Object.entries(armyStat.troopTotals)
-        .filter(([name]) => ALL_SIEGE_MACHINES.has(name))
-        .sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-      const representativePlayer = stats.topPlayersList.find(p => p.armyType === armyName);
-      const battlesCount = globalArmyBattlesCount[armyName] || 0;
-      const threeStarCount = globalArmyThreeStarsCount[armyName] || 0;
-      const threeStarRate = battlesCount > 0 ? parseFloat(((threeStarCount / battlesCount) * 100).toFixed(1)) : 0;
-      formattedArmies.push({
-        name: armyName,
-        usage: stats.playersAnalyzed ? (armyStat.count / stats.playersAnalyzed) * 100 : 0,
-        count: armyStat.count,
-        battlesCount,
-        threeStarCount,
-        threeStarRate,
-        playerCount: armyStat.playerTags.size,
-        topHeroes,
-        topSecondaryTroops,
-        topSiegeMachine,
-        troops: representativePlayer ? representativePlayer.troops : [],
-        spells: representativePlayer ? representativePlayer.spells : [],
-        ccTroops: representativePlayer ? representativePlayer.ccTroops : [],
-        ccSpells: representativePlayer ? representativePlayer.ccSpells : []
-      });
+    const indexPath = path.join(historyDir, 'index.json');
+    const latestTop200Path = path.join(historyDir, 'latest-top200.json');
+    let prevIndex: HistoryIndex | null = null;
+    if (fs.existsSync(indexPath)) {
+      try {
+        prevIndex = JSON.parse(fs.readFileSync(indexPath, 'utf8')) as HistoryIndex;
+      } catch {}
     }
-    formattedArmies.sort((a, b) => b.usage - a.usage);
 
-    const outputData: MetaData = {
-      lastUpdated: new Date().toISOString(),
-      playersAnalyzed: stats.playersAnalyzed,
-      attacksAnalyzed: stats.attacksAnalyzed,
-      armies: formattedArmies,
-      heroes: [] as any[],
-      equipments: [] as any[],
-      combos: [] as any[],
-      pets: [] as any[],
-      superTroops: [] as any[],
-      siegeMachines: [] as any[],
-      squads: [] as any[],
-      spells: [] as any[],
-      ccTroopCombos: [] as ClanCastleComboStat[],
-      ccSpells: [] as any[],
-      topPlayers: stats.topPlayersList
+    const existingDailyMap = new Map<string, DailySnapshot>();
+    for (const file of fs.readdirSync(dailyDir)) {
+      if (!file.endsWith('.json')) continue;
+      try {
+        const snap = JSON.parse(fs.readFileSync(path.join(dailyDir, file), 'utf8')) as DailySnapshot;
+        if (snap && snap.legendDay) {
+          existingDailyMap.set(snap.legendDay, snap);
+        }
+      } catch {}
+    }
+
+    const yesterdayLegendDay = addDaysToIsoDate(todayLegendDay, -1);
+    for (const dayKey of [yesterdayLegendDay, todayLegendDay]) {
+      const incoming = dayBuckets[dayKey];
+      if (!incoming) continue;
+      const existing = existingDailyMap.get(dayKey) || null;
+      incoming.seasonId = resolveDaySeasonId(
+        dayKey,
+        todayLegendDay,
+        existing,
+        currentSeasonId,
+        prevIndex?.currentSeasonId || null
+      );
+      if (shouldUpdateDailySnapshot(existing, incoming, todayLegendDay, 50)) {
+        fs.writeFileSync(path.join(dailyDir, `${dayKey}.json`), JSON.stringify(incoming));
+        existingDailyMap.set(dayKey, incoming);
+        console.log(`📅 Saved Legend Day ${dayKey} (${incoming.attacksAnalyzed} attacks, season ${incoming.seasonId})`);
+      }
+    }
+
+    // Archive any completed non-current seasons that have unarchived daily snapshots
+    const seasonsToArchive = new Set<string>();
+    if (prevIndex?.currentSeasonId && prevIndex.currentSeasonId !== currentSeasonId) {
+      seasonsToArchive.add(prevIndex.currentSeasonId);
+    }
+    for (const snap of existingDailyMap.values()) {
+      if (snap.seasonId && snap.seasonId !== currentSeasonId) {
+        seasonsToArchive.add(snap.seasonId);
+      }
+    }
+
+    let cachedTop200File: LatestTop200Cache | null = null;
+    if (fs.existsSync(latestTop200Path)) {
+      try {
+        cachedTop200File = JSON.parse(fs.readFileSync(latestTop200Path, 'utf8')) as LatestTop200Cache;
+      } catch {}
+    }
+
+    for (const sid of seasonsToArchive) {
+      const seasonArchivePath = path.join(seasonsDir, `${sid}.json`);
+      if (fs.existsSync(seasonArchivePath)) continue;
+
+      const seasonSnaps = Array.from(existingDailyMap.values()).filter((s) => s.seasonId === sid);
+      if (seasonSnaps.length === 0) continue;
+
+      const archiveStats = mergeSnapshotsToSeasonArchive(sid, seasonSnaps, nowIso);
+      fs.writeFileSync(seasonArchivePath, JSON.stringify(archiveStats));
+      console.log(`🏛️ Archived season ${sid} (${archiveStats.daysCount} days, ${archiveStats.attacksAnalyzed} attacks)`);
+
+      let officialItems: any[] | null = null;
+      try {
+        const officialRes = await fetchWithRetry(
+          `${BASE_URL}/leagues/29000022/seasons/${encodeURIComponent(sid)}?limit=200`,
+          3
+        );
+        if (officialRes && Array.isArray(officialRes.items)) {
+          officialItems = officialRes.items;
+        }
+      } catch (err) {
+        console.warn(`Could not fetch official final rankings for season ${sid}, using cached Top 200:`, err);
+      }
+
+      const cachedPlayers: PlayerData[] =
+        cachedTop200File && cachedTop200File.seasonId === sid
+          ? cachedTop200File.players
+          : stats.topPlayersList;
+      const finalPlayers = mergeFinalSeasonRankings(officialItems, cachedPlayers);
+      if (finalPlayers.length > 0) {
+        const top200Archive: SeasonTop200Archive = {
+          version: 1,
+          seasonId: sid,
+          finalizedAt: nowIso,
+          players: finalPlayers,
+        };
+        fs.writeFileSync(path.join(seasonsDir, `${sid}-top200.json`), JSON.stringify(top200Archive));
+        console.log(`🏆 Saved final Top 200 archive for season ${sid} (${finalPlayers.length} players)`);
+      }
+    }
+
+    // Prune daily files older than 37 days (outside current season)
+    const { kept: keptDailySnapshots, prunedDays } = pruneOldDailySnapshots(
+      Array.from(existingDailyMap.values()),
+      todayLegendDay,
+      currentSeasonId,
+      37
+    );
+    for (const prunedDay of prunedDays) {
+      const prunedPath = path.join(dailyDir, `${prunedDay}.json`);
+      if (fs.existsSync(prunedPath)) {
+        fs.unlinkSync(prunedPath);
+      }
+    }
+    if (prunedDays.length > 0) {
+      console.log(`🧹 Pruned ${prunedDays.length} old daily snapshot(s): ${prunedDays.join(', ')}`);
+    }
+
+    // Load all archived seasons
+    const archivedSeasons: ArchivedSeasonBundle[] = [];
+    for (const file of fs.readdirSync(seasonsDir)) {
+      if (!file.endsWith('.json') || file.endsWith('-top200.json')) continue;
+      try {
+        const seasonStats = JSON.parse(fs.readFileSync(path.join(seasonsDir, file), 'utf8')) as SeasonArchiveStats;
+        const top200Path = path.join(seasonsDir, `${seasonStats.seasonId}-top200.json`);
+        let top200: SeasonTop200Archive | null = null;
+        if (fs.existsSync(top200Path)) {
+          top200 = JSON.parse(fs.readFileSync(top200Path, 'utf8')) as SeasonTop200Archive;
+        }
+        archivedSeasons.push({ stats: seasonStats, top200 });
+      } catch {}
+    }
+
+    // Save latest-top200 cache & history index
+    const latestTop200Cache: LatestTop200Cache = {
+      version: 1,
+      seasonId: currentSeasonId,
+      updatedAt: nowIso,
+      players: stats.topPlayersList,
     };
+    fs.writeFileSync(latestTop200Path, JSON.stringify(latestTop200Cache));
 
-    const formatStarStats = (counterMap: Record<string, StarCounter>, denominator: number) => {
-      const list = [];
-      for (const [name, stat] of Object.entries(counterMap)) {
-        const usagePct = denominator ? (stat.count / denominator) * 100 : 0;
-        if (usagePct > 0) {
-          list.push({
-            name,
-            usage: parseFloat(usagePct.toFixed(1)),
-            threeStarCount: stat.threeStars,
-            threeStarRate: stat.count > 0 ? parseFloat(((stat.threeStars / stat.count) * 100).toFixed(1)) : 0,
-          });
-        }
-      }
-      return list.sort((a, b) => b.usage - a.usage);
+    const currentSeasonDays = keptDailySnapshots
+      .filter((s) => s.seasonId === currentSeasonId)
+      .map((s) => s.legendDay)
+      .sort();
+    const newIndex: HistoryIndex = {
+      version: 1,
+      currentSeasonId,
+      currentSeasonStartDay: currentSeasonDays[0] || todayLegendDay,
+      lastUpdated: nowIso,
+      dailyDays: keptDailySnapshots.map((s) => s.legendDay).sort(),
+      archivedSeasons: archivedSeasons
+        .map(({ stats: s, top200 }) => ({
+          seasonId: s.seasonId,
+          label: s.seasonId,
+          startDay: s.startDay,
+          endDay: s.endDay,
+          daysCount: s.daysCount,
+          attacksAnalyzed: s.attacksAnalyzed,
+          hasTop200: Boolean(top200?.players?.length),
+        }))
+        .sort((a, b) => b.seasonId.localeCompare(a.seasonId)),
     };
+    fs.writeFileSync(indexPath, JSON.stringify(newIndex, null, 2));
 
-    // Process Super Troops (still based on playersAnalyzed)
-    for (const [stName, count] of Object.entries(stats.superTroops)) {
-      const usagePct = stats.playersAnalyzed ? (count / stats.playersAnalyzed) * 100 : 0;
-      if (usagePct > 0) {
-        outputData.superTroops.push({
-          name: stName,
-          usage: parseFloat(usagePct.toFixed(1))
-        });
-      }
-    }
-    outputData.superTroops.sort((a, b) => b.usage - a.usage);
-
-    outputData.siegeMachines = formatStarStats(stats.siegeMachines, stats.attacksAnalyzed);
-    outputData.squads = formatStarStats(stats.squads, stats.attacksAnalyzed);
-    outputData.spells = formatStarStats(stats.spells, stats.attacksAnalyzed);
-    outputData.ccSpells = formatStarStats(stats.ccSpells, stats.attacksAnalyzed);
-
-    outputData.ccTroopCombos = Object.entries(stats.ccTroopCombos)
-      .map(([key, stat]) => ({
-        key,
-        units: stat.units,
-        count: stat.count,
-        usage: parseFloat((stats.attacksAnalyzed ? (stat.count / stats.attacksAnalyzed) * 100 : 0).toFixed(1)),
-        threeStarCount: stat.threeStars,
-        threeStarRate: stat.count > 0 ? parseFloat(((stat.threeStars / stat.count) * 100).toFixed(1)) : 0,
-      }))
-      .filter(c => c.usage > 0)
-      .sort((a, b) => b.usage - a.usage)
-      .slice(0, 10);
-
-    // Only include main heroes
-    for (const [heroName, heroStat] of Object.entries(stats.heroes)) {
-      const usagePct = stats.attacksAnalyzed ? (heroStat.count / stats.attacksAnalyzed) * 100 : 0;
-      outputData.heroes.push({ name: heroName, usage: parseFloat(usagePct.toFixed(1)) });
-
-      // Equipments
-      const heroEquips = stats.equipments[heroName] || {};
-      for (const [eqName, count] of Object.entries(heroEquips)) {
-        const eqUsage = heroStat.count ? (count / heroStat.count) * 100 : 0;
-        outputData.equipments.push({
-          hero: heroName,
-          name: eqName,
-          usage: parseFloat(eqUsage.toFixed(1))
-        });
-      }
-
-      // Combos (with 3-star rate)
-      const heroCombos = stats.combos[heroName] || {};
-      for (const [comboName, stat] of Object.entries(heroCombos)) {
-        if (stat.count > 0) {
-          const comboUsage = heroStat.count ? (stat.count / heroStat.count) * 100 : 0;
-          outputData.combos.push({
-            hero: heroName,
-            name: comboName,
-            usage: parseFloat(comboUsage.toFixed(1)),
-            threeStarCount: stat.threeStars,
-            threeStarRate: parseFloat(((stat.threeStars / stat.count) * 100).toFixed(1)),
-          });
-        }
-      }
-
-      // Pets (with 3-star rate)
-      const heroPets = stats.pets[heroName] || {};
-      for (const [petName, stat] of Object.entries(heroPets)) {
-        if (stat.count > 0) {
-          const petUsage = heroStat.count ? (stat.count / heroStat.count) * 100 : 0;
-          outputData.pets.push({
-            hero: heroName,
-            name: petName,
-            usage: parseFloat(petUsage.toFixed(1)),
-            threeStarCount: stat.threeStars,
-            threeStarRate: parseFloat(((stat.threeStars / stat.count) * 100).toFixed(1)),
-          });
-        }
-      }
-    }
-
-    // Apply 24h meta trends from previous snapshot (>= 12h old)
+    // Fallback 24h baseline for Day-1 cold start trends
     const metaPath = path.join(dir, 'meta.json');
     const prevMetaPath = path.join(dir, 'meta-prev.json');
     let prevSummary: MetaSummary | null = null;
@@ -1184,7 +1262,7 @@ async function fetchMeta() {
     if (fs.existsSync(metaPath)) {
       try {
         const existingMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as MetaData;
-        if (isValidTrendBaseline(existingMeta.lastUpdated, outputData.lastUpdated)) {
+        if (isValidTrendBaseline(existingMeta.lastUpdated, nowIso)) {
           prevSummary = buildMetaSummary(existingMeta);
           fs.writeFileSync(prevMetaPath, JSON.stringify(prevSummary));
         }
@@ -1194,7 +1272,7 @@ async function fetchMeta() {
     if (!prevSummary && fs.existsSync(prevMetaPath)) {
       try {
         const cachedPrev = JSON.parse(fs.readFileSync(prevMetaPath, 'utf8')) as MetaSummary;
-        if (isValidTrendBaseline(cachedPrev.lastUpdated, outputData.lastUpdated)) {
+        if (isValidTrendBaseline(cachedPrev.lastUpdated, nowIso)) {
           prevSummary = cachedPrev;
         }
       } catch {}
@@ -1210,7 +1288,7 @@ async function fetchMeta() {
         clearTimeout(timeoutId);
         if (res.ok) {
           const remoteSummary = (await res.json()) as MetaSummary;
-          if (isValidTrendBaseline(remoteSummary.lastUpdated, outputData.lastUpdated)) {
+          if (isValidTrendBaseline(remoteSummary.lastUpdated, nowIso)) {
             prevSummary = remoteSummary;
             fs.writeFileSync(prevMetaPath, JSON.stringify(prevSummary));
           }
@@ -1218,10 +1296,22 @@ async function fetchMeta() {
       } catch {}
     }
 
-    if (prevSummary) {
-      applyTrends(outputData, prevSummary);
-      console.log(`📈 Applied 24h meta trends against baseline from ${prevSummary.lastUpdated}`);
-    }
+    const metaViews = buildMetaViews({
+      dailySnapshots: keptDailySnapshots,
+      archivedSeasons,
+      currentSeasonId,
+      liveTopPlayers: stats.topPlayersList,
+      lastUpdated: nowIso,
+      knownEquipment: KNOWN_EQUIPMENT,
+      superTroopSet: ALL_SUPER_TROOPS,
+      siegeMachineSet: ALL_SIEGE_MACHINES,
+      fallbackPrevSummary: prevSummary,
+    });
+
+    const outputData = metaViews.views[metaViews.defaultTimeframeId];
+    const viewsPath = path.join(dir, 'meta-views.json');
+    fs.writeFileSync(viewsPath, JSON.stringify(metaViews));
+    console.log(`Successfully wrote data/meta-views.json (${metaViews.timeframes.length} timeframes)!`);
 
     fs.writeFileSync(metaPath, JSON.stringify(outputData));
     console.log("Successfully wrote data/meta.json with REAL data!");

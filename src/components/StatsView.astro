@@ -1,0 +1,66 @@
+---
+import HeroCard from './HeroCard.astro';
+import SuperTroopsCard from './SuperTroopsCard.astro';
+import SiegeMachinesCard from './SiegeMachinesCard.astro';
+import SquadsCard from './SquadsCard.astro';
+import SpellsCard from './SpellsCard.astro';
+import ClanCastleCard from './ClanCastleCard.astro';
+import type { MetaData } from '../types';
+
+interface Props {
+  metaData: MetaData | null;
+}
+
+const { metaData } = Astro.props;
+
+const heroes = [...(metaData?.heroes || [])].sort((a, b) => b.usage - a.usage);
+const equipments = metaData?.equipments || [];
+const combos = metaData?.combos || [];
+const pets = metaData?.pets || [];
+
+const getHeroEquipments = (heroName: string) =>
+  equipments.filter((eq) => eq.hero === heroName).sort((a, b) => b.usage - a.usage);
+const getHeroCombos = (heroName: string) =>
+  combos.filter((c) => c.hero === heroName).sort((a, b) => b.usage - a.usage);
+const getHeroPets = (heroName: string) =>
+  pets.filter((p) => p.hero === heroName).sort((a, b) => b.usage - a.usage);
+
+const superTroops = metaData?.superTroops || [];
+const siegeMachines = metaData?.siegeMachines || [];
+const squads = metaData?.squads || [];
+const spells = metaData?.spells || [];
+const ccTroopCombos = metaData?.ccTroopCombos || [];
+const ccSpells = metaData?.ccSpells || [];
+const unitGridCols = squads.length > 0 ? 'lg:grid-cols-3' : 'lg:grid-cols-2';
+---
+
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
+  {heroes.map((hero) => (
+    <HeroCard
+      name={hero.name}
+      usage={hero.usage}
+      usageDelta={hero.usageDelta}
+      equipments={getHeroEquipments(hero.name)}
+      combos={getHeroCombos(hero.name)}
+      pets={getHeroPets(hero.name)}
+    />
+  ))}
+</div>
+
+{(superTroops.length > 0 || siegeMachines.length > 0 || squads.length > 0) && (
+  <div class={`grid grid-cols-1 md:grid-cols-2 ${unitGridCols} gap-6 mt-6`}>
+    {superTroops.length > 0 && <SuperTroopsCard troops={superTroops} />}
+    {siegeMachines.length > 0 && <SiegeMachinesCard machines={siegeMachines} />}
+    {squads.length > 0 && (
+      <div class="md:col-span-2 lg:col-span-1 h-full">
+        <SquadsCard squads={squads} />
+      </div>
+    )}
+  </div>
+)}
+{(spells.length > 0 || ccTroopCombos.length > 0) && (
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+    {spells.length > 0 && <SpellsCard spells={spells} />}
+    {ccTroopCombos.length > 0 && <ClanCastleCard combos={ccTroopCombos} ccSpells={ccSpells} />}
+  </div>
+)}

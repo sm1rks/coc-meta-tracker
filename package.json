@@ -16,8 +16,9 @@
     "sync-equipment": "tsx scripts/sync-equipment.ts",
     "fetch-data": "tsx scripts/fetch-meta.ts",
     "test:sync": "node --test tests/sync.test.js",
+    "test:history": "node --test tests/history.test.js",
     "test:e2e": "node --test tests/e2e.test.js",
-    "test": "node --test tests/sync.test.js tests/e2e.test.js"
+    "test": "node --test tests/sync.test.js tests/history.test.js tests/e2e.test.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

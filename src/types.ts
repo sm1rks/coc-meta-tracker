@@ -51,6 +51,7 @@ export interface ArmyData {
   threeStarRate?: number;
   threeStarDelta?: number;
   playerCount?: number;
+  armyLink?: string;
   topHeroes?: HeroStat[];
   topSuperTroops?: string[];
   topSecondaryTroops?: string[];
@@ -82,9 +83,31 @@ export interface ClanCastleComboStat {
   threeStarDelta?: number;
 }
 
+export type TimeframeKind = 'rolling' | 'current-season' | 'past-season';
+
+export interface TimeframeOption {
+  id: string;
+  slug: string;
+  kind: TimeframeKind;
+  label: string;
+  topLine: string;
+  bottomLine: string;
+  seasonId?: string;
+  daysIncluded: number;
+  requiredDays?: number;
+  isAvailable?: boolean;
+  attacksAnalyzed: number;
+  hasTop200: boolean;
+}
+
 export interface MetaData {
   lastUpdated: string;
   prevUpdated?: string;
+  seasonId?: string;
+  timeframeId?: string;
+  timeframeLabel?: string;
+  daysIncluded?: number;
+  isArchived?: boolean;
   playersAnalyzed: number;
   attacksAnalyzed: number;
   topPlayers: PlayerData[];
@@ -99,4 +122,13 @@ export interface MetaData {
   ccTroopCombos?: ClanCastleComboStat[];
   ccSpells?: UsageStat[];
   armies: ArmyData[];
+}
+
+export interface MetaViewsFile {
+  version: 1;
+  lastUpdated: string;
+  currentSeasonId: string;
+  defaultTimeframeId: 'season';
+  timeframes: TimeframeOption[];
+  views: Record<string, MetaData>;
 }

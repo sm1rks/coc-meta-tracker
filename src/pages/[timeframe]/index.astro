@@ -1,0 +1,39 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import StatsView from '../../components/StatsView.astro';
+import { getMetaViews, getTimeframeMeta } from '../../utils/dataUtils';
+import type { TimeframeOption } from '../../types';
+
+export function getStaticPaths() {
+  const views = getMetaViews();
+  if (!views) return [];
+  return views.timeframes
+    .filter((tf) => tf.slug !== '' && tf.isAvailable !== false)
+    .map((tf) => ({
+      params: { timeframe: tf.slug },
+      props: { currentTimeframe: tf },
+    }));
+}
+
+interface Props {
+  currentTimeframe: TimeframeOption;
+}
+
+const { currentTimeframe } = Astro.props;
+const views = getMetaViews();
+const timeframes = views?.timeframes || [];
+const metaData = views ? getTimeframeMeta(views, currentTimeframe.id) : null;
+---
+
+<Layout
+  title={`Stats Meta (${currentTimeframe.label}) - Clash Tracker`}
+  description={`Clash of Clans Legend League stats for ${currentTimeframe.label}: hero equipment combos, pets, spells, and siege machines.`}
+  playersAnalyzed={metaData?.playersAnalyzed || 0}
+  attacksAnalyzed={metaData?.attacksAnalyzed || 0}
+  lastUpdated={metaData?.lastUpdated || ''}
+  activeTab="stats"
+  timeframes={timeframes}
+  currentTimeframe={currentTimeframe}
+>
+  <StatsView metaData={metaData} />
+</Layout>
