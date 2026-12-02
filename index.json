@@ -1,11 +1,22 @@
 {
   "version": 1,
-  "currentSeasonId": "2026-11",
-  "currentSeasonStartDay": "2026-11-29",
-  "lastUpdated": "2026-12-01T04:56:11.083Z",
+  "currentSeasonId": "2026-12",
+  "currentSeasonStartDay": "2026-12-01",
+  "lastUpdated": "2026-12-02T04:56:02.457Z",
   "dailyDays": [
     "2026-11-29",
-    "2026-11-30"
+    "2026-11-30",
+    "2026-12-01"
   ],
-  "archivedSeasons": []
+  "archivedSeasons": [
+    {
+      "seasonId": "2026-11",
+      "label": "2026-11",
+      "startDay": "2026-11-29",
+      "endDay": "2026-11-30",
+      "daysCount": 2,
+      "attacksAnalyzed": 2995,
+      "hasTop200": true
+    }
+  ]
 }
