@@ -5,9 +5,10 @@ import type { MetaData } from '../types';
 interface Props {
   metaData: MetaData | null;
   isArchived?: boolean;
+  playersScope?: string;
 }
 
-const { metaData, isArchived = false } = Astro.props;
+const { metaData, isArchived = false, playersScope = 'live' } = Astro.props;
 
 const armies = [...(metaData?.armies || [])].sort((a, b) => b.usage - a.usage);
 const topPlayers = metaData?.topPlayers || [];
@@ -16,7 +17,7 @@ const topPlayers = metaData?.topPlayers || [];
 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
   <div class="col-span-full">
     {armies.length > 0 && (
-      <ArmyTypesCard armies={armies} players={topPlayers} noScroll={true} isArchived={isArchived} />
+      <ArmyTypesCard armies={armies} players={topPlayers} noScroll={true} isArchived={isArchived} playersScope={playersScope} />
     )}
   </div>
 </div>

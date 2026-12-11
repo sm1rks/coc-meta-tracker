@@ -3,6 +3,7 @@ import path from 'path';
 import 'dotenv/config';
 import { EquipmentMap, HeroMap } from '../src/data/equipmentMap.js';
 import { TroopMap, SpellMap, PetMap, ALL_SIEGE_MACHINES, ALL_SUPER_TROOPS, ALL_SQUADS } from '../src/data/UnitMap.js';
+import { ARMY_LINK_PREFIX } from '../src/utils/compactData.js';
 import { resolveTroopHousingSpace, expandSquadTroops } from '../src/utils/squadUtils.js';
 import { buildMetaSummary, isValidTrendBaseline, type MetaSummary } from '../src/utils/trendUtils.js';
 import {
@@ -134,14 +135,10 @@ function mergeCounts(
   }
 
   const merged: Record<string, number> = { ...(bestSourceAttack[key] || {}) };
-
-  const getMergedSpace = () => {
-    let space = 0;
-    for (const [name, count] of Object.entries(merged)) {
-      space += count * (spaceMap[name] ?? 1);
-    }
-    return space;
-  };
+  let mergedSpace = 0;
+  for (const [name, count] of Object.entries(merged)) {
+    mergedSpace += count * (spaceMap[name] ?? 1);
+  }
 
   for (const attack of attacks) {
     const counts = attack[key] || {};
@@ -150,8 +147,9 @@ function mergeCounts(
       const targetCount = count as number;
       if (targetCount > currentCount) {
         const spaceDiff = (targetCount - currentCount) * (spaceMap[name] ?? 1);
-        if (getMergedSpace() + spaceDiff <= capacityLimit) {
+        if (mergedSpace + spaceDiff <= capacityLimit) {
           merged[name] = targetCount;
+          mergedSpace += spaceDiff;
         }
       }
     }
@@ -160,12 +158,28 @@ function mergeCounts(
   return merged;
 }
 
+async function runWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  const runners = Array.from({ length: workerCount }, async () => {
+    while (nextIndex < items.length) {
+      const item = items[nextIndex++];
+      await worker(item);
+    }
+  });
+  await Promise.all(runners);
+}
+
 async function autoDiscoverEquipment(
   unmapped: Map<number, { tag: string; heroName: string }>,
   equipmentMap: Record<number, string>,
   heroMap: Record<number, string>,
-  knownEquipment: Record<string, string[]>,
-  stats: any
+  knownEquipment: Record<string, string[]>
 ) {
   let discoveredAny = false;
   const iconsDir = path.join(process.cwd(), 'public', 'icons');
@@ -210,14 +224,6 @@ async function autoDiscoverEquipment(
         if (!knownEquipment[heroName]) knownEquipment[heroName] = [];
         if (!knownEquipment[heroName].includes(matchedName)) {
           knownEquipment[heroName].push(matchedName);
-        }
-
-        // Initialize hero stats for this equipment
-        if (stats.equipments) {
-          if (!stats.equipments[heroName]) stats.equipments[heroName] = {};
-          if (stats.equipments[heroName][matchedName] === undefined) {
-            stats.equipments[heroName][matchedName] = 0;
-          }
         }
 
         // Ensure placeholder icon is created if real icon does not exist
@@ -470,12 +476,8 @@ async function fetchMeta() {
     // We use the global rankings to get the top players currently
     const rankingsData = await fetchWithRetry(`${BASE_URL}/locations/global/rankings/players?limit=200`);
     const playerTags = rankingsData.items.map((p: any) => p.tag);
-    const topPlayersMap = new Map();
-    const topPlayersTrophiesMap = new Map();
     const rankingsPlayersMap = new Map<string, any>();
     rankingsData.items.forEach((p: any) => {
-      topPlayersMap.set(p.tag, p.rank);
-      topPlayersTrophiesMap.set(p.tag, p.trophies);
       rankingsPlayersMap.set(p.tag, p);
     });
 
@@ -503,38 +505,18 @@ async function fetchMeta() {
     if (missingClanTags.size > 0) {
       console.log(`Found ${missingClanTags.size} missing clans in cache. Fetching real badge URLs...`);
       const missingTagsArray = Array.from(missingClanTags);
-      let clanIndex = 0;
-      let activeClanPromises = 0;
-      
-      await new Promise<void>((resolve) => {
-        const runNextClan = async () => {
-          if (clanIndex >= missingTagsArray.length) {
-            if (activeClanPromises === 0) resolve();
-            return;
+      await runWithConcurrency(missingTagsArray, 8, async (cTag) => {
+        try {
+          const encodedTag = encodeURIComponent(cTag);
+          const clanData = await fetchWithRetry(`${BASE_URL}/clans/${encodedTag}`);
+          if (clanData && clanData.badgeUrls) {
+            clanBadgesCache[cTag] = clanData.badgeUrls.small;
           }
-          
-          const cTag = missingTagsArray[clanIndex++];
-          activeClanPromises++;
-          
-          try {
-            const encodedTag = encodeURIComponent(cTag);
-            const clanData = await fetchWithRetry(`${BASE_URL}/clans/${encodedTag}`);
-            if (clanData && clanData.badgeUrls) {
-              clanBadgesCache[cTag] = clanData.badgeUrls.small;
-            }
-          } catch (err) {
-            console.error(`Failed to fetch clan ${cTag}:`, err);
-          } finally {
-            activeClanPromises--;
-            runNextClan();
-          }
-        };
-        
-        for (let i = 0; i < 8 && i < missingTagsArray.length; i++) {
-          runNextClan();
+        } catch (err) {
+          console.error(`Failed to fetch clan ${cTag}:`, err);
         }
       });
-      
+
       fs.writeFileSync(cachePath, JSON.stringify(clanBadgesCache, null, 2));
       console.log("Updated clan badges cache saved.");
     }
@@ -553,21 +535,6 @@ async function fetchMeta() {
       }
     }
 
-    type HeroArmyStat = {
-      count: number;
-      equipments: Record<string, number>;
-      pets: Record<string, number>;
-    };
-    type ArmyStat = {
-      count: number;
-      battlesCount: number;
-      playerTags: Set<string>;
-      heroes: Record<string, HeroArmyStat>;
-      troopTotals: Record<string, number>;
-    };
-
-
-
     type StarCounter = { count: number; threeStars: number };
     const recordStarStat = (map: Record<string, StarCounter>, key: string, isThreeStar: boolean) => {
       if (!map[key]) map[key] = { count: 0, threeStars: 0 };
@@ -575,77 +542,28 @@ async function fetchMeta() {
       if (isThreeStar) map[key].threeStars++;
     };
 
-    const stats = {
-      playersAnalyzed: 0,
-      attacksAnalyzed: 0,
-      armies: {} as Record<string, ArmyStat>,
-      heroes: {} as Record<string, { count: number }>,
-      equipments: {} as Record<string, Record<string, number>>, // hero -> equipment -> count
-      combos: {} as Record<string, Record<string, StarCounter>>, // hero -> combo -> { count, threeStars }
-      pets: {} as Record<string, Record<string, StarCounter>>, // hero -> pet -> { count, threeStars }
-      superTroops: {} as Record<string, number>,
-      siegeMachines: {} as Record<string, StarCounter>,
-      squads: {} as Record<string, StarCounter>,
-      spells: {} as Record<string, StarCounter>,
-      ccTroopCombos: {} as Record<string, { units: { name: string; count: number }[]; count: number; threeStars: number }>,
-      ccSpells: {} as Record<string, StarCounter>,
-      topPlayersList: [] as any[]
-    };
-
-    for (const [heroName, equips] of Object.entries(KNOWN_EQUIPMENT)) {
-      stats.heroes[heroName] = { count: 0 };
-      stats.equipments[heroName] = {};
-      stats.combos[heroName] = {};
-      stats.pets[heroName] = {};
-      for (const eq of equips) {
-        stats.equipments[heroName][eq] = 0;
-      }
-      for (let i = 0; i < equips.length; i++) {
-        for (let j = i + 1; j < equips.length; j++) {
-          const combo = [equips[i], equips[j]].sort().join(' + ');
-          stats.combos[heroName][combo] = { count: 0, threeStars: 0 };
-        }
-      }
-    }
+    const topPlayersList: PlayerData[] = [];
 
     // Sliding window concurrency pool
     const CONCURRENCY = 8;
-    let activePromises = 0;
-    let index = 0;
     let processedCount = 0;
     const results: any[] = [];
-    
+
     console.log(`Fetching profiles and battlelogs for ${playerTags.length} players with concurrency ${CONCURRENCY}...`);
 
-    await new Promise<void>((resolve) => {
-      const runNext = async () => {
-        if (index >= playerTags.length) {
-          if (activePromises === 0) resolve();
-          return;
-        }
-
-        const tag = playerTags[index++];
-        activePromises++;
-        
-        try {
-          const pTag = encodeURIComponent(tag);
-          const [battlelog, profile] = await Promise.all([
-            fetchWithRetry(`${BASE_URL}/players/${pTag}/battlelog`),
-            fetchWithRetry(`${BASE_URL}/players/${pTag}`).catch(() => null),
-          ]);
-          results.push({ tag, battlelog, profile });
-        } catch (err) {
-          console.error(`\nFailed to fetch player ${tag}:`, err);
-        } finally {
-          processedCount++;
-          process.stdout.write(`\rProgress: ${processedCount}/${playerTags.length}`);
-          activePromises--;
-          runNext();
-        }
-      };
-
-      for (let i = 0; i < CONCURRENCY && i < playerTags.length; i++) {
-        runNext();
+    await runWithConcurrency(playerTags, CONCURRENCY, async (tag: string) => {
+      try {
+        const pTag = encodeURIComponent(tag);
+        const [battlelog, profile] = await Promise.all([
+          fetchWithRetry(`${BASE_URL}/players/${pTag}/battlelog`),
+          fetchWithRetry(`${BASE_URL}/players/${pTag}`).catch(() => null),
+        ]);
+        results.push({ tag, battlelog, profile });
+      } catch (err) {
+        console.error(`\nFailed to fetch player ${tag}:`, err);
+      } finally {
+        processedCount++;
+        process.stdout.write(`\rProgress: ${processedCount}/${playerTags.length}`);
       }
     });
 
@@ -689,7 +607,7 @@ async function fetchMeta() {
 
     if (unmappedEquipment.size > 0) {
       console.log(`\n🔍 Found ${unmappedEquipment.size} unmapped equipment ID(s) in battle logs. Resolving via player profiles...`);
-      await autoDiscoverEquipment(unmappedEquipment, EquipmentMap, HeroMap, KNOWN_EQUIPMENT, stats);
+      await autoDiscoverEquipment(unmappedEquipment, EquipmentMap, HeroMap, KNOWN_EQUIPMENT);
     }
 
     const sortBySpaceDesc = (
@@ -776,8 +694,16 @@ async function fetchMeta() {
 
     const battlelogsByTag: Record<string, BattleEntry[]> = {};
 
+    const getParsedShare = (cache: Map<string, ReturnType<typeof parseArmyShareCode>>, code: string) => {
+      let parsed = cache.get(code);
+      if (!parsed) {
+        parsed = parseArmyShareCode(code);
+        cache.set(code, parsed);
+      }
+      return parsed;
+    };
+
     for (const { tag, battlelog, profile } of results) {
-      stats.playersAnalyzed++;
       const rankingPlayer = rankingsPlayersMap.get(tag);
       if (!rankingPlayer) continue;
       const playerRank = rankingPlayer.rank || 9999;
@@ -786,6 +712,7 @@ async function fetchMeta() {
       let playerAttackCount = 0;
       let playerThreeStarCount = 0;
       let playerDefenseCount = 0;
+      const parsedShareCache = new Map<string, ReturnType<typeof parseArmyShareCode>>();
 
       // Parse Battlelog for Equipment & Battles
       if (battlelog && battlelog.items) {
@@ -795,7 +722,7 @@ async function fetchMeta() {
             .sort((a: any, b: any) => (b.battleTimestamp || '').localeCompare(a.battleTimestamp || ''));
 
           for (const entry of rankedEntries) {
-            const parsedEntry = entry.armyShareCode ? parseArmyShareCode(entry.armyShareCode) : null;
+            const parsedEntry = entry.armyShareCode ? getParsedShare(parsedShareCache, entry.armyShareCode) : null;
             if (entry.attack === true) {
               playerAttackCount++;
               if (entry.stars === 3) playerThreeStarCount++;
@@ -811,7 +738,7 @@ async function fetchMeta() {
               battleTimestamp: entry.battleTimestamp || '',
               battleTime: entry.battleTime,
               armyType: parsedEntry?.armyType,
-              armyLink: entry.armyShareCode ? `https://link.clashofclans.com/en?action=CopyArmy&army=${entry.armyShareCode}` : undefined,
+              armyLink: entry.armyShareCode ? `${ARMY_LINK_PREFIX}${entry.armyShareCode}` : undefined,
             });
           }
           playerBattles.sort((a, b) => b.battleTimestamp.localeCompare(a.battleTimestamp));
@@ -826,7 +753,6 @@ async function fetchMeta() {
             if (!attack.armyShareCode) continue;
 
             const recencyWeight = Math.pow(0.9, rankedAttackIdx++);
-            stats.attacksAnalyzed++;
 
             const attackMs = parseCocTimestampMs(attack.battleTimestamp);
             const legendDay = attackMs !== null ? getLegendDayFromMs(attackMs) : todayLegendDay;
@@ -834,7 +760,7 @@ async function fetchMeta() {
             bucket.attacksAnalyzed++;
             dayPlayerTags[legendDay].add(tag);
 
-            const parsed = parseArmyShareCode(attack.armyShareCode);
+            const parsed = getParsedShare(parsedShareCache, attack.armyShareCode);
             const {
               attackHeroes: parsedHeroes,
               mainTroopCounts,
@@ -950,7 +876,7 @@ async function fetchMeta() {
             if (!dayArmy.sampleComp || playerRank < (daySampleRank[legendDay][armyType] ?? Infinity)) {
               daySampleRank[legendDay][armyType] = playerRank;
               dayArmy.sampleComp = {
-                armyLink: `https://link.clashofclans.com/en?action=CopyArmy&army=${attack.armyShareCode}`,
+                armyLink: `${ARMY_LINK_PREFIX}${attack.armyShareCode}`,
                 troops: sortBySpaceDesc(mainTroopCounts, TROOP_HOUSING_SPACES, true),
                 spells: sortBySpaceDesc(mainSpellCounts, SPELL_HOUSING_SPACES),
                 ccTroops: sortBySpaceDesc(ccTroopCounts, TROOP_HOUSING_SPACES, true),
@@ -999,15 +925,13 @@ async function fetchMeta() {
                 unitNames.add(name);
               }
             }
-            let totalWeight = 0;
-            for (let i = 0; i < attacks.length; i++) {
-              totalWeight += Math.pow(0.85, i);
-            }
+            const decayWeights = attacks.map((_, i) => Math.pow(0.85, i));
+            const totalWeight = decayWeights.reduce((sum, w) => sum + w, 0);
             for (const name of unitNames) {
               let weightedTotal = 0;
               for (let i = 0; i < attacks.length; i++) {
                 const attack = attacks[i];
-                weightedTotal += Math.pow(0.85, i) * (attack.troopCounts[name] || attack.spellCounts[name] || 0);
+                weightedTotal += decayWeights[i] * (attack.troopCounts[name] || attack.spellCounts[name] || 0);
               }
               unitAverages[name] = weightedTotal / totalWeight;
             }
@@ -1066,7 +990,7 @@ async function fetchMeta() {
 
           let armyLink = "";
           if (bestAttack && bestAttack.shareCode) {
-            armyLink = `https://link.clashofclans.com/en?action=CopyArmy&army=${bestAttack.shareCode}`;
+            armyLink = `${ARMY_LINK_PREFIX}${bestAttack.shareCode}`;
           }
 
           const reconstructedTroops = bestAttack ? sortBySpaceDesc(bestAttack.mainTroopCounts, TROOP_HOUSING_SPACES, true) : [];
@@ -1091,7 +1015,7 @@ async function fetchMeta() {
             }
           }
 
-          stats.topPlayersList.push({
+          topPlayersList.push({
             rank: rankingPlayer.rank || 0,
             name: rankingPlayer.name,
             tag: tag,
@@ -1130,7 +1054,7 @@ async function fetchMeta() {
     }
 
     // Sort top players
-    stats.topPlayersList.sort((a, b) => a.rank - b.rank);
+    topPlayersList.sort((a, b) => a.rank - b.rank);
 
     // Persist Legend Day history & season archives under data/history/
     const existingDailyMap = new Map<string, DailySnapshot>();
@@ -1231,7 +1155,7 @@ async function fetchMeta() {
       const cachedPlayers: PlayerData[] =
         cachedTop200File && cachedTop200File.seasonId === sid
           ? cachedTop200File.players
-          : stats.topPlayersList;
+          : topPlayersList;
       const finalPlayers = mergeFinalSeasonRankings(officialItems, cachedPlayers);
       if (finalPlayers.length > 0) {
         const top200Archive: SeasonTop200Archive = {
@@ -1282,7 +1206,7 @@ async function fetchMeta() {
       version: 1,
       seasonId: currentSeasonId,
       updatedAt: nowIso,
-      players: stats.topPlayersList,
+      players: topPlayersList,
     };
     fs.writeFileSync(latestTop200Path, JSON.stringify(latestTop200Cache));
 
@@ -1358,7 +1282,7 @@ async function fetchMeta() {
       dailySnapshots: keptDailySnapshots,
       archivedSeasons,
       currentSeasonId,
-      liveTopPlayers: stats.topPlayersList,
+      liveTopPlayers: topPlayersList,
       lastUpdated: nowIso,
       knownEquipment: KNOWN_EQUIPMENT,
       superTroopSet: ALL_SUPER_TROOPS,

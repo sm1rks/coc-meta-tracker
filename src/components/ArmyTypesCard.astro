@@ -1,9 +1,7 @@
 ---
 import type { ArmyData, PlayerData } from '../types';
-import PlayerRow from './PlayerRow.astro';
-import ArmyComposition from './ArmyComposition.astro';
 import { getEqIcon, getTroopIcon, basePath } from '../utils/iconUtils';
-import { getCoreArmyName } from '../utils/dataUtils';
+import { getCoreArmyName, serializeArmyComp } from '../utils/compactData';
 import { formatSquadTooltip } from '../utils/squadUtils';
 import TrendBadge from './TrendBadge.astro';
 
@@ -13,9 +11,30 @@ interface Props {
   armies: ArmyData[];
   players?: PlayerData[];
   isArchived?: boolean;
+  playersScope?: string;
 }
 
-const { armies, title = "Top Army Types", noScroll = false, players = [], isArchived = false } = Astro.props;
+const {
+  armies,
+  title = 'Top Army Types',
+  noScroll = false,
+  players = [],
+  isArchived = false,
+  playersScope = 'live',
+} = Astro.props;
+
+const playersUrl = `${basePath}data/players/${playersScope}.json`;
+
+// Single O(P) pass to count players and find template links per army variant
+const playerCountsByArmy = new Map<string, number>();
+const firstArmyLinkByArmy = new Map<string, string>();
+for (const p of players) {
+  if (!p.armyType) continue;
+  playerCountsByArmy.set(p.armyType, (playerCountsByArmy.get(p.armyType) || 0) + 1);
+  if (p.armyLink && !firstArmyLinkByArmy.has(p.armyType)) {
+    firstArmyLinkByArmy.set(p.armyType, p.armyLink);
+  }
+}
 
 // Group armies by core name
 const groupsMap = new Map<string, {
@@ -42,7 +61,7 @@ for (const army of armies) {
       totalUsage: 0,
       totalUsageDelta: 0,
       hasUsageDelta: false,
-      variants: []
+      variants: [],
     });
   }
   const group = groupsMap.get(coreName)!;
@@ -62,40 +81,40 @@ const groupedArmies = Array.from(groupsMap.values())
   .sort((a, b) => b.totalUsage - a.totalUsage);
 
 const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: string; label: string }[] => {
-  if (coreName === "Fireball" || coreName === "Fireball Value") {
-    return [{ src: getEqIcon("Fireball"), label: "Fireball" }];
+  if (coreName === 'Fireball' || coreName === 'Fireball Value') {
+    return [{ src: getEqIcon('Fireball'), label: 'Fireball' }];
   }
-  if (coreName === "Hydra") {
+  if (coreName === 'Hydra') {
     return [
-      { src: getTroopIcon("Dragon"), label: "Dragon" },
-      { src: getTroopIcon("Dragon Rider"), label: "Dragon Rider" }
+      { src: getTroopIcon('Dragon'), label: 'Dragon' },
+      { src: getTroopIcon('Dragon Rider'), label: 'Dragon Rider' },
     ];
   }
-  if (coreName === "LaLo") {
+  if (coreName === 'LaLo') {
     return [
-      { src: getTroopIcon("Lava Hound"), label: "Lava Hound" },
-      { src: getTroopIcon("Balloon"), label: "Balloon" }
+      { src: getTroopIcon('Lava Hound'), label: 'Lava Hound' },
+      { src: getTroopIcon('Balloon'), label: 'Balloon' },
     ];
   }
-  if (coreName === "Hybrid") {
+  if (coreName === 'Hybrid') {
     return [
-      { src: getTroopIcon("Miner"), label: "Miner" },
-      { src: getTroopIcon("Hog Rider"), label: "Hog Rider" }
+      { src: getTroopIcon('Miner'), label: 'Miner' },
+      { src: getTroopIcon('Hog Rider'), label: 'Hog Rider' },
     ];
   }
-  if (coreName.includes(" & ")) {
-    return coreName.split(" & ").slice(0, 2).map(part => ({
+  if (coreName.includes(' & ')) {
+    return coreName.split(' & ').slice(0, 2).map((part) => ({
       src: getTroopIcon(part.trim()),
-      label: formatSquadTooltip(part.trim())
+      label: formatSquadTooltip(part.trim()),
     }));
   }
-  const primaryUnit = coreName !== "Unknown" ? coreName : (variants[0]?.troops?.[0]?.name || "Barbarian");
+  const primaryUnit = coreName !== 'Unknown' ? coreName : (variants[0]?.troops?.[0]?.name || 'Barbarian');
   return [{ src: getTroopIcon(primaryUnit), label: formatSquadTooltip(primaryUnit) }];
 };
 ---
 <div class="bg-[#603813] rounded-2xl shadow-xl border-4 border-[#603813] flex flex-col h-full overflow-hidden col-span-full">
   <div class="bg-gradient-to-r from-red-600 to-orange-600 p-3 border-b-4 border-black/15 flex items-center gap-3 shrink-0">
-    <img src={`${basePath}icons/Icon_HV_Battle.webp`} alt="Top Army Types" width="48" height="48" loading="lazy" decoding="async" class="w-12 h-12 object-contain drop-shadow-lg shrink-0" />
+    <img src={`${basePath}icons/Icon_HV_Battle.webp`} alt="Top Army Types" width="48" height="48" loading="eager" fetchpriority="high" decoding="async" class="w-12 h-12 object-contain drop-shadow-lg shrink-0" />
     <div class="min-w-0">
       <h2 class="text-lg xl:text-xl font-black text-white drop-shadow-md leading-tight whitespace-nowrap tracking-tighter uppercase">{title}</h2>
     </div>
@@ -122,7 +141,7 @@ const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: 
                 <div class="flex items-center -space-x-1.5 shrink-0">
                   {signatureIcons.map(icon => (
                     <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-[#c4a481] shadow-sm bg-white overflow-hidden shrink-0 relative z-0 hover:z-10" data-tooltip={icon.label}>
-                      <img src={icon.src} alt={icon.label} width="40" height="40" loading="lazy" decoding="async" class="w-full h-full object-cover scale-105" />
+                      <img src={icon.src} alt={icon.label} width="40" height="40" loading={idx < 6 ? 'eager' : 'lazy'} decoding="async" class="w-full h-full object-cover scale-105" />
                     </div>
                   ))}
                 </div>
@@ -144,8 +163,8 @@ const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: 
                     class="inline-flex items-center gap-1 text-[11px] sm:text-xs font-black text-amber-900 bg-amber-100/90 px-2 py-0.5 rounded-md border border-amber-400/70 shadow-2xs tabular-nums shrink-0 cursor-help"
                     data-tooltip={`${group.totalThreeStarCount}/${group.totalBattlesCount} 3-Star Attacks`}
                   >
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-amber-500 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                      <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                    <svg class="h-3.5 w-3.5 text-amber-500 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                      <use href="#icon-star"></use>
                     </svg>
                     <span>{groupThreeStarRate.toFixed(1)}%</span>
                   </div>
@@ -162,8 +181,8 @@ const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: 
                 </div>
                 
                 <div class="w-6 h-6 flex items-center justify-center text-[#603813]/65 group-open/details:rotate-180 transition-transform duration-200 motion-reduce:transition-none shrink-0" aria-hidden="true">
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                  <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                    <use href="#icon-chevron"></use>
                   </svg>
                 </div>
               </div>
@@ -172,13 +191,23 @@ const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: 
 
           <div class="p-2 sm:p-3 border-t border-[#c4a481]/50 bg-[#fbf6ea] space-y-2.5 sm:space-y-3 cursor-default">
             {group.variants.map((variant) => {
-              const variantPlayers = players.filter(p => p.armyType === variant.name);
-              const templateArmyLink = variant.armyLink || variantPlayers.find(p => p.armyLink)?.armyLink;
+              const variantPlayerCount = playerCountsByArmy.get(variant.name) || 0;
+              const templateArmyLink = variant.armyLink || firstArmyLinkByArmy.get(variant.name);
               const variantThreeStarRate = variant.threeStarRate !== undefined
                 ? variant.threeStarRate
                 : (variant.battlesCount && variant.threeStarCount !== undefined
                     ? (variant.threeStarCount / variant.battlesCount) * 100
                     : null);
+              const compactComp = JSON.stringify(
+                serializeArmyComp({
+                  heroes: variant.topHeroes,
+                  troops: variant.troops,
+                  spells: variant.spells,
+                  siegeMachine: variant.topSiegeMachine,
+                  ccTroops: variant.ccTroops,
+                  ccSpells: variant.ccSpells,
+                })
+              );
 
               return (
                 <div class="bg-white/80 rounded-xl border border-[#c4a481]/80 shadow-xs overflow-hidden">
@@ -195,8 +224,8 @@ const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: 
                               class="inline-flex items-center gap-0.5 text-[11px] font-black text-amber-900 bg-amber-100/90 px-1.5 py-0.5 rounded border border-amber-400/70 tabular-nums shrink-0 cursor-help"
                               data-tooltip={`${variant.threeStarCount ?? 0}/${variant.battlesCount} 3-Star Attacks`}
                             >
-                              <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 text-amber-500 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                              <svg class="h-3 w-3 text-amber-500 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                <use href="#icon-star"></use>
                               </svg>
                               {variantThreeStarRate.toFixed(1)}%
                             </span>
@@ -228,33 +257,27 @@ const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: 
                       </div>
                     </div>
 
-                    <ArmyComposition
-                      heroes={variant.topHeroes}
-                      troops={variant.troops}
-                      spells={variant.spells}
-                      siegeMachine={variant.topSiegeMachine}
-                      ccTroops={variant.ccTroops}
-                      ccSpells={variant.ccSpells}
-                    />
+                    <div data-army-comp={compactComp} class="flex-1 min-w-0 w-full md:w-auto"></div>
                   </div>
 
-                  {variantPlayers.length > 0 && (
-                    <details class="group/players border-t border-[#c4a481]/50 bg-[#f4e4c1]/35 [&_summary::-webkit-details-marker]:hidden">
+                  {variantPlayerCount > 0 && (
+                    <details
+                      class="group/players border-t border-[#c4a481]/50 bg-[#f4e4c1]/35 [&_summary::-webkit-details-marker]:hidden"
+                      data-army-players={variant.name}
+                      data-players-url={playersUrl}
+                      data-hide-battlelog={isArchived ? '1' : '0'}
+                    >
                       <summary class="flex items-center justify-between px-2.5 sm:px-3 py-2 cursor-pointer list-none hover:bg-[#f4e4c1]/65 transition-colors select-none focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#603813]">
                         <span class="text-[11px] font-black uppercase tracking-wider text-[#603813]/85 tabular-nums">
-                          View {variantPlayers.length} {variantPlayers.length === 1 ? 'Player' : 'Players'} Using This Army
+                          View {variantPlayerCount} {variantPlayerCount === 1 ? 'Player' : 'Players'} Using This Army
                         </span>
                         <div class="w-5 h-5 flex items-center justify-center text-[#603813]/65 group-open/players:rotate-180 transition-transform duration-200 motion-reduce:transition-none" aria-hidden="true">
-                          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                            <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                          <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                            <use href="#icon-chevron"></use>
                           </svg>
                         </div>
                       </summary>
-                      <div class="p-1.5 sm:p-2 border-t border-[#c4a481]/40 bg-white/50 space-y-2 cursor-default font-sans">
-                        {variantPlayers.map(player => (
-                          <PlayerRow player={player} hideArmyTitle={true} hideBattlelog={isArchived} />
-                        ))}
-                      </div>
+                      <div data-players-container class="p-1.5 sm:p-2 border-t border-[#c4a481]/40 bg-white/50 space-y-2 cursor-default font-sans"></div>
                     </details>
                   )}
                 </div>
@@ -268,3 +291,87 @@ const getGroupSignatureIcons = (coreName: string, variants: ArmyData[]): { src: 
     </div>
   </div>
 </div>
+
+<script>
+  import { deserializeArmyComp, type CompactArmyComp } from '../utils/compactData';
+  import {
+    loadPlayersData,
+    prefetchPlayersData,
+    renderArmyComposition,
+    renderPlayerRow,
+  } from '../scripts/armyRenderer';
+
+  if (!(window as any).__cocArmiesHydrateInit) {
+    (window as any).__cocArmiesHydrateInit = true;
+
+    // <details> toggle events do not bubble, so listen in the capture phase.
+    document.addEventListener(
+      'toggle',
+      async (e) => {
+        const detailsEl = e.target as HTMLDetailsElement | null;
+        if (!detailsEl || detailsEl.tagName !== 'DETAILS' || !detailsEl.open) return;
+
+        if (detailsEl.classList.contains('group/details')) {
+          const placeholders = detailsEl.querySelectorAll<HTMLElement>('[data-army-comp]');
+          placeholders.forEach((placeholder) => {
+            const raw = placeholder.getAttribute('data-army-comp');
+            placeholder.removeAttribute('data-army-comp');
+            if (!raw) return;
+            try {
+              const comp = deserializeArmyComp(JSON.parse(raw) as CompactArmyComp);
+              const rendered = renderArmyComposition(comp, false);
+              placeholder.replaceWith(rendered);
+            } catch (err) {
+              console.error('Failed to hydrate army composition:', err);
+            }
+          });
+
+          const firstPlayersEl = detailsEl.querySelector<HTMLElement>('[data-players-url]');
+          const prefetchUrl = firstPlayersEl?.getAttribute('data-players-url');
+          if (prefetchUrl) {
+            prefetchPlayersData(prefetchUrl);
+          }
+          return;
+        }
+
+        if (detailsEl.hasAttribute('data-army-players')) {
+          if (detailsEl.dataset.loaded === '1' || detailsEl.dataset.loading === '1') return;
+          const container = detailsEl.querySelector<HTMLElement>('[data-players-container]');
+          if (!container) return;
+
+          const variantName = detailsEl.getAttribute('data-army-players') || '';
+          const url = detailsEl.getAttribute('data-players-url') || '';
+          const hideBattlelog = detailsEl.getAttribute('data-hide-battlelog') === '1';
+          if (!variantName || !url) return;
+
+          detailsEl.dataset.loading = '1';
+          if (container.childElementCount === 0) {
+            const loading = document.createElement('div');
+            loading.className = 'text-xs font-bold text-[#603813]/75 py-2 px-1';
+            loading.textContent = 'Loading players...';
+            container.replaceChildren(loading);
+          }
+
+          try {
+            const players = await loadPlayersData(url);
+            const matching = players.filter((p) => p.armyType === variantName);
+            const fragment = document.createDocumentFragment();
+            for (const p of matching) {
+              fragment.appendChild(renderPlayerRow(p, { hideArmyTitle: true, hideBattlelog, eager: false }));
+            }
+            container.replaceChildren(fragment);
+            detailsEl.dataset.loaded = '1';
+          } catch {
+            const errEl = document.createElement('div');
+            errEl.className = 'text-xs font-bold text-rose-800 py-2 px-1';
+            errEl.textContent = 'Could not load players.';
+            container.replaceChildren(errEl);
+          } finally {
+            delete detailsEl.dataset.loading;
+          }
+        }
+      },
+      true
+    );
+  }
+</script>

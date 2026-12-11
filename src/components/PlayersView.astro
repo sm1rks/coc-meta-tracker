@@ -6,14 +6,15 @@ interface Props {
   metaData: MetaData | null;
   isArchived?: boolean;
   badgeLabel?: string;
+  playersScope?: string;
 }
 
-const { metaData, isArchived = false, badgeLabel } = Astro.props;
+const { metaData, isArchived = false, badgeLabel, playersScope = 'live' } = Astro.props;
 const topPlayers = metaData?.topPlayers || [];
 ---
 
 <div class="grid grid-cols-1 gap-6">
   {topPlayers.length > 0 && (
-    <Top200Table players={topPlayers} isArchived={isArchived} badgeLabel={badgeLabel} />
+    <Top200Table players={topPlayers} isArchived={isArchived} badgeLabel={badgeLabel} playersScope={playersScope} />
   )}
 </div>

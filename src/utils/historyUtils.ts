@@ -7,7 +7,7 @@ import type {
   TimeframeOption,
   UsageStat,
 } from '../types.ts';
-import { applyTrends, buildMetaSummary, type MetaSummary } from './trendUtils.ts';
+import { applyTrends, buildMetaSummary, round1, type MetaSummary } from './trendUtils.ts';
 
 export const LEGEND_RESET_UTC_HOUR = 5;
 
@@ -394,6 +394,12 @@ export function resolveDaySeasonId(
   return currentSeasonId;
 }
 
+function mergeCountMap(target: Record<string, number>, source: Record<string, number> = {}): void {
+  for (const [key, val] of Object.entries(source)) {
+    target[key] = (target[key] || 0) + val;
+  }
+}
+
 function mergeStarCounterMap(target: Record<string, StarCounter>, source: Record<string, StarCounter> = {}): void {
   for (const [key, val] of Object.entries(source)) {
     if (!target[key]) target[key] = { count: 0, threeStars: 0 };
@@ -428,8 +434,8 @@ interface MergedBucketState {
   ccSpells: Record<string, StarCounter>;
 }
 
-function mergeSnapshotsRaw(snapshots: DailySnapshot[]): MergedBucketState {
-  const sorted = [...snapshots].sort((a, b) => a.legendDay.localeCompare(b.legendDay));
+function mergeSnapshotsRaw(snapshots: DailySnapshot[], alreadySorted = false): MergedBucketState {
+  const sorted = alreadySorted ? snapshots : [...snapshots].sort((a, b) => a.legendDay.localeCompare(b.legendDay));
   const state: MergedBucketState = {
     playerTags: new Set<string>(),
     attacksAnalyzed: 0,
@@ -473,16 +479,10 @@ function mergeSnapshotsRaw(snapshots: DailySnapshot[]): MergedBucketState {
           dst.heroes[hName] = { count: 0, equipments: {}, pets: {} };
         }
         dst.heroes[hName].count += hStat.count || 0;
-        for (const [eqKey, eqCount] of Object.entries(hStat.equipments || {})) {
-          dst.heroes[hName].equipments[eqKey] = (dst.heroes[hName].equipments[eqKey] || 0) + eqCount;
-        }
-        for (const [petKey, petCount] of Object.entries(hStat.pets || {})) {
-          dst.heroes[hName].pets[petKey] = (dst.heroes[hName].pets[petKey] || 0) + petCount;
-        }
+        mergeCountMap(dst.heroes[hName].equipments, hStat.equipments);
+        mergeCountMap(dst.heroes[hName].pets, hStat.pets);
       }
-      for (const [tName, tCount] of Object.entries(a.troopTotals || {})) {
-        dst.troopTotals[tName] = (dst.troopTotals[tName] || 0) + tCount;
-      }
+      mergeCountMap(dst.troopTotals, a.troopTotals);
       if (a.sampleComp) {
         dst.sampleComp = a.sampleComp;
       }
@@ -495,9 +495,7 @@ function mergeSnapshotsRaw(snapshots: DailySnapshot[]): MergedBucketState {
 
     for (const [hName, eqMap] of Object.entries(snap.equipments || {})) {
       if (!state.equipments[hName]) state.equipments[hName] = {};
-      for (const [eqName, count] of Object.entries(eqMap)) {
-        state.equipments[hName][eqName] = (state.equipments[hName][eqName] || 0) + count;
-      }
+      mergeCountMap(state.equipments[hName], eqMap);
     }
 
     for (const [hName, comboMap] of Object.entries(snap.combos || {})) {
@@ -510,9 +508,7 @@ function mergeSnapshotsRaw(snapshots: DailySnapshot[]): MergedBucketState {
       mergeStarCounterMap(state.pets[hName], petMap);
     }
 
-    for (const [stName, count] of Object.entries(snap.superTroops || {})) {
-      state.superTroops[stName] = (state.superTroops[stName] || 0) + count;
-    }
+    mergeCountMap(state.superTroops, snap.superTroops);
 
     mergeStarCounterMap(state.siegeMachines, snap.siegeMachines);
     mergeStarCounterMap(state.squads, snap.squads);
@@ -544,7 +540,7 @@ export function mergeSnapshotsToSeasonArchive(
   updatedAt: string
 ): SeasonArchiveStats {
   const sorted = [...snapshots].sort((a, b) => a.legendDay.localeCompare(b.legendDay));
-  const merged = mergeSnapshotsRaw(sorted);
+  const merged = mergeSnapshotsRaw(sorted, true);
   const startDay = sorted[0]?.legendDay || `${seasonId}-01`;
   const endDay = sorted[sorted.length - 1]?.legendDay || startDay;
 
@@ -660,9 +656,9 @@ function formatStarStats(counterMap: Record<string, StarCounter>, denominator: n
     if (usagePct > 0) {
       list.push({
         name,
-        usage: parseFloat(usagePct.toFixed(1)),
+        usage: round1(usagePct),
         threeStarCount: stat.threeStars,
-        threeStarRate: stat.count > 0 ? parseFloat(((stat.threeStars / stat.count) * 100).toFixed(1)) : 0,
+        threeStarRate: stat.count > 0 ? round1((stat.threeStars / stat.count) * 100) : 0,
       });
     }
   }
@@ -692,6 +688,13 @@ export function aggregateSnapshotsToMetaData(snapshots: DailySnapshot[], opts: A
   const attacksAnalyzed = merged.attacksAnalyzed;
   const playersAnalyzed = merged.playerTags.size > 0 ? merged.playerTags.size : opts.topPlayers.length;
 
+  const firstPlayerByArmy = new Map<string, PlayerData>();
+  for (const p of opts.topPlayers) {
+    if (p.armyType && !firstPlayerByArmy.has(p.armyType)) {
+      firstPlayerByArmy.set(p.armyType, p);
+    }
+  }
+
   const formattedArmies: ArmyData[] = [];
   for (const [armyName, armyStat] of Object.entries(merged.armies)) {
     if (armyStat.battlesCount <= 0) continue;
@@ -716,11 +719,11 @@ export function aggregateSnapshotsToMetaData(snapshots: DailySnapshot[], opts: A
         .filter(([name]) => opts.siegeMachineSet.has(name))
         .sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 
-    const representativePlayer = opts.topPlayers.find((p) => p.armyType === armyName);
+    const representativePlayer = firstPlayerByArmy.get(armyName);
     const sample = armyStat.sampleComp;
     const battlesCount = armyStat.battlesCount;
     const threeStarCount = armyStat.threeStarCount;
-    const threeStarRate = battlesCount > 0 ? parseFloat(((threeStarCount / battlesCount) * 100).toFixed(1)) : 0;
+    const threeStarRate = battlesCount > 0 ? round1((threeStarCount / battlesCount) * 100) : 0;
     const playerCount = armyStat.playerTags.size;
 
     formattedArmies.push({
@@ -771,7 +774,7 @@ export function aggregateSnapshotsToMetaData(snapshots: DailySnapshot[], opts: A
     if (usagePct > 0) {
       outputData.superTroops.push({
         name: stName,
-        usage: parseFloat(usagePct.toFixed(1)),
+        usage: round1(usagePct),
       });
     }
   }
@@ -787,9 +790,9 @@ export function aggregateSnapshotsToMetaData(snapshots: DailySnapshot[], opts: A
       key,
       units: stat.units,
       count: stat.count,
-      usage: parseFloat((attacksAnalyzed > 0 ? (stat.count / attacksAnalyzed) * 100 : 0).toFixed(1)),
+      usage: round1(attacksAnalyzed > 0 ? (stat.count / attacksAnalyzed) * 100 : 0),
       threeStarCount: stat.threeStars,
-      threeStarRate: stat.count > 0 ? parseFloat(((stat.threeStars / stat.count) * 100).toFixed(1)) : 0,
+      threeStarRate: stat.count > 0 ? round1((stat.threeStars / stat.count) * 100) : 0,
     }))
     .filter((c) => c.usage > 0)
     .sort((a, b) => b.usage - a.usage)
@@ -800,7 +803,7 @@ export function aggregateSnapshotsToMetaData(snapshots: DailySnapshot[], opts: A
   for (const heroName of allHeroNames) {
     const heroCount = merged.heroes[heroName]?.count || 0;
     const usagePct = attacksAnalyzed > 0 ? (heroCount / attacksAnalyzed) * 100 : 0;
-    outputData.heroes.push({ name: heroName, usage: parseFloat(usagePct.toFixed(1)) });
+    outputData.heroes.push({ name: heroName, usage: round1(usagePct) });
 
     const eqNames = new Set<string>([
       ...(opts.knownEquipment[heroName] || []),
@@ -812,7 +815,7 @@ export function aggregateSnapshotsToMetaData(snapshots: DailySnapshot[], opts: A
       outputData.equipments.push({
         hero: heroName,
         name: eqName,
-        usage: parseFloat(eqUsage.toFixed(1)),
+        usage: round1(eqUsage),
       });
     }
 
@@ -823,9 +826,9 @@ export function aggregateSnapshotsToMetaData(snapshots: DailySnapshot[], opts: A
         outputData.combos.push({
           hero: heroName,
           name: comboName,
-          usage: parseFloat(comboUsage.toFixed(1)),
+          usage: round1(comboUsage),
           threeStarCount: stat.threeStars,
-          threeStarRate: parseFloat(((stat.threeStars / stat.count) * 100).toFixed(1)),
+          threeStarRate: round1((stat.threeStars / stat.count) * 100),
         });
       }
     }
@@ -837,9 +840,9 @@ export function aggregateSnapshotsToMetaData(snapshots: DailySnapshot[], opts: A
         outputData.pets.push({
           hero: heroName,
           name: petName,
-          usage: parseFloat(petUsage.toFixed(1)),
+          usage: round1(petUsage),
           threeStarCount: stat.threeStars,
-          threeStarRate: parseFloat(((stat.threeStars / stat.count) * 100).toFixed(1)),
+          threeStarRate: round1((stat.threeStars / stat.count) * 100),
         });
       }
     }

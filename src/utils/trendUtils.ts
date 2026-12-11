@@ -1,4 +1,4 @@
-import type { ClanCastleComboStat, MetaData, UsageStat } from '../types.js';
+import type { ClanCastleComboStat, MetaData, UsageStat } from '../types.ts';
 
 export interface StatSummary {
   usage: number;
@@ -19,7 +19,7 @@ export interface MetaSummary {
   ccSpells: Record<string, StatSummary>;
 }
 
-const round1 = (n: number) => parseFloat(n.toFixed(1));
+export const round1 = (n: number) => parseFloat(n.toFixed(1));
 
 function toSummaryMap<T extends { name: string; usage: number; threeStarRate?: number }>(
   items: T[] = [],

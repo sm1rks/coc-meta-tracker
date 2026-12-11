@@ -16,3 +16,21 @@ export const getSpellIcon = (name: string) => {
 
 export const placeholderIcon = `${basePath}icons/placeholder.webp`;
 
+const HEADER_ICONS = new Set([
+  'Icon_HV_Battle.webp',
+  'Icon_HV_Clan_Castle.webp',
+  'Icon_HV_Spell_Factory.webp',
+  'Icon_HV_Squad_Barracks.webp',
+  'Siege_Machine_HV_Wall_Wrecker_3.webp',
+  'placeholder.webp',
+]);
+
+export function getTargetIconSize(filename: string): number {
+  if (filename === 'Icon_HV_Super_Troops.webp') return 128;
+  if (HEADER_ICONS.has(filename)) return 96;
+  if (filename.startsWith('Icon_HV_Hero_') && !filename.startsWith('Icon_HV_Hero_Pets_')) return 96;
+  if (filename.startsWith('Icon_HV_Equipment_') && filename !== 'Icon_HV_Equipment_Fireball.webp') return 64;
+  if (filename.startsWith('Icon_HV_Hero_Pets_')) return 64;
+  return 80;
+}
+

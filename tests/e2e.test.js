@@ -191,3 +191,28 @@ test('E2E: Lolalytics-style Timeframe Selector & Routing', () => {
   assert.ok(playersHtml.includes('LIVE'), 'Live Top 200 header renders LIVE badge');
   assert.ok(playersHtml.includes('aria-disabled="true"'), 'Rolling window tiles are disabled on Live Top 200');
 });
+
+test('E2E: Performance & Payload Budgets', () => {
+  const livePlayersPath = path.join(distDir, 'data', 'players', 'live.json');
+  assert.ok(fs.existsSync(livePlayersPath), 'dist/data/players/live.json must exist');
+  const livePlayers = JSON.parse(fs.readFileSync(livePlayersPath, 'utf-8'));
+  assert.ok(Array.isArray(livePlayers) && livePlayers.length > 0, 'dist/data/players/live.json must be non-empty');
+
+  const battlelogsDir = path.join(distDir, 'data', 'battlelogs');
+  assert.ok(fs.existsSync(battlelogsDir), 'dist/data/battlelogs/ directory must exist');
+  const battlelogFiles = fs.readdirSync(battlelogsDir).filter((f) => f.endsWith('.json'));
+  assert.ok(battlelogFiles.length > 0, 'dist/data/battlelogs/ must contain per-player JSON files');
+  for (const file of battlelogFiles) {
+    const stat = fs.statSync(path.join(battlelogsDir, file));
+    assert.ok(stat.size < 25 * 1024, `${file} must be < 25 KB (got ${stat.size} bytes)`);
+  }
+
+  const armiesSize = fs.statSync(path.join(distDir, 'armies', 'index.html')).size;
+  assert.ok(armiesSize < 300 * 1024, `dist/armies/index.html must be < 300 KB (got ${(armiesSize / 1024).toFixed(1)} KB)`);
+
+  const playersSize = fs.statSync(path.join(distDir, 'players', 'index.html')).size;
+  assert.ok(playersSize < 450 * 1024, `dist/players/index.html must be < 450 KB (got ${(playersSize / 1024).toFixed(1)} KB)`);
+
+  const sitemapXml = fs.readFileSync(path.join(distDir, 'sitemap-0.xml'), 'utf-8');
+  assert.ok(!sitemapXml.includes('/data/'), 'dist/sitemap-0.xml must exclude /data/ JSON endpoints');
+});

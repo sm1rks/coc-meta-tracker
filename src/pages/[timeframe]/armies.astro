@@ -23,6 +23,10 @@ const { currentTimeframe } = Astro.props;
 const views = getMetaViews();
 const timeframes = views?.timeframes || [];
 const metaData = views ? getTimeframeMeta(views, currentTimeframe.id) : null;
+const playersScope =
+  currentTimeframe.kind === 'past-season' && currentTimeframe.hasTop200
+    ? currentTimeframe.slug
+    : 'live';
 ---
 
 <Layout
@@ -36,5 +40,5 @@ const metaData = views ? getTimeframeMeta(views, currentTimeframe.id) : null;
   timeframes={timeframes}
   currentTimeframe={currentTimeframe}
 >
-  <ArmiesView metaData={metaData} isArchived={Boolean(metaData?.isArchived)} />
+  <ArmiesView metaData={metaData} isArchived={Boolean(metaData?.isArchived)} playersScope={playersScope} />
 </Layout>

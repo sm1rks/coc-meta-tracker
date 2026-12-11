@@ -1,5 +1,6 @@
 ---
 import { getHeroIcon, getEqIcon, getPetIcon } from '../utils/iconUtils';
+import { clampPct } from '../utils/armyDisplay';
 import TrendBadge from './TrendBadge.astro';
 
 interface Props {
@@ -9,9 +10,12 @@ interface Props {
   equipments: { name: string; usage: number; usageDelta?: number }[];
   combos?: { name: string; usage: number; usageDelta?: number; threeStarRate?: number; threeStarCount?: number }[];
   pets?: { name: string; usage: number; usageDelta?: number; threeStarRate?: number; threeStarCount?: number }[];
+  eager?: boolean;
+  priority?: boolean;
 }
 
-const { name, usage, usageDelta, equipments, combos = [], pets = [] } = Astro.props;
+const { name, usage, usageDelta, equipments, combos = [], pets = [], eager = false, priority = false } = Astro.props;
+const imgLoading = eager ? 'eager' : 'lazy';
 
 const topCombos = combos.slice(0, 5);
 const emptyComboSlots = Math.max(0, 5 - topCombos.length);
@@ -32,14 +36,12 @@ const getHeroColor = (heroName: string) => {
   return "from-yellow-400 to-orange-500";
 };
 
-const clampPct = (val: number) => Math.min(100, Math.max(0, val));
-
 const gradient = getHeroColor(name);
 const heroIcon = getHeroIcon(name);
 ---
 <div class="bg-[#603813] rounded-2xl shadow-xl border-4 border-[#603813] overflow-hidden transition-transform duration-200 hover:scale-[1.01] motion-reduce:transition-none motion-reduce:hover:scale-100 flex flex-col relative z-0 hover:z-10">
   <div class={`bg-gradient-to-r ${gradient} p-3 border-b-4 border-black/15 flex items-center gap-3 shrink-0`}>
-    <img src={heroIcon} alt={name} title={name} width="48" height="48" loading="lazy" decoding="async" class="w-12 h-12 drop-shadow-lg object-contain shrink-0" />
+    <img src={heroIcon} alt={name} title={name} width="48" height="48" loading={imgLoading} fetchpriority={priority ? 'high' : undefined} decoding="async" class="w-12 h-12 drop-shadow-lg object-contain shrink-0" />
     <div class="min-w-0">
       <h2 class="text-lg xl:text-xl font-black text-white drop-shadow-md leading-tight whitespace-nowrap tracking-tighter uppercase">{name}</h2>
       <div class="flex items-center gap-1.5 text-white/95 font-bold text-xs mt-0.5 tabular-nums">
@@ -64,7 +66,7 @@ const heroIcon = getHeroIcon(name);
                 {parts.map((part, idx) => (
                   <>
                     <div class="w-7 h-7 cursor-help" data-tooltip={part}>
-                       <img src={getEqIcon(part)} alt={part} width="28" height="28" loading="lazy" decoding="async" class="w-full h-full object-contain drop-shadow-sm" />
+                       <img src={getEqIcon(part)} alt={part} width="28" height="28" loading={imgLoading} decoding="async" class="w-full h-full object-contain drop-shadow-sm" />
                     </div>
                     {idx < parts.length - 1 && <span class="text-xs font-black text-[#603813]/45" aria-hidden="true">+</span>}
                   </>
@@ -116,7 +118,7 @@ const heroIcon = getHeroIcon(name);
           <div class="flex items-center justify-between group/row relative gap-3 h-[34px]">
             <div class="flex items-center gap-1 bg-white/60 p-1 rounded-lg border border-[#c4a481] shadow-sm shrink-0">
               <div class="w-6 h-6 cursor-help" data-tooltip={pet.name}>
-                <img src={getPetIcon(pet.name)} alt={pet.name} width="24" height="24" loading="lazy" decoding="async" class="w-full h-full object-contain drop-shadow-sm" />
+                <img src={getPetIcon(pet.name)} alt={pet.name} width="24" height="24" loading={imgLoading} decoding="async" class="w-full h-full object-contain drop-shadow-sm" />
               </div>
             </div>
             <div class="flex items-center gap-2 flex-grow justify-end pl-1 min-w-0">
@@ -163,8 +165,8 @@ const heroIcon = getHeroIcon(name);
             <span class="text-[10px] font-black text-[#603813]/75 bg-[#603813]/10 px-1.5 py-0.5 rounded-full tabular-nums">{displayedEquipments.length}</span>
           </div>
           <div class="w-5 h-5 flex items-center justify-center text-[#603813]/65 group-open/eq:rotate-180 transition-transform duration-200 motion-reduce:transition-none" aria-hidden="true">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-              <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <use href="#icon-chevron"></use>
             </svg>
           </div>
         </summary>

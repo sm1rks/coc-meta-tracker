@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { getTargetIconSize } from '../src/utils/iconUtils.js';
 
 let sharp: any = null;
 try {
@@ -77,22 +78,23 @@ async function saveSmartIcon(buffer: Buffer, destPath: string): Promise<void> {
     const width = meta.width || 128;
     const height = meta.height || 128;
     const ratio = width / height;
+    const targetSize = getTargetIconSize(path.basename(destPath));
 
     if (ratio >= 0.85 && ratio <= 1.18) {
-      // Square-like icon: standardize to 128x128 WebP with high quality
+      // Square-like icon: standardize to smart target WebP size with high compression effort
       await sharp(buffer)
-        .resize(128, 128, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 85 })
+        .resize(targetSize, targetSize, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 80, effort: 6 })
         .toFile(destPath);
     } else {
       // Distinctly non-square (e.g. Sky Wagon, Stone Slammer) - pad onto a square canvas
       console.log(`📐 Auto-squaring non-square icon (${width}x${height}, ratio=${ratio.toFixed(2)}) for ${path.basename(destPath)}`);
       await sharp(buffer)
-        .resize(128, 128, {
+        .resize(targetSize, targetSize, {
           fit: 'contain',
           background: { r: 0, g: 0, b: 0, alpha: 0 }
         })
-        .webp({ quality: 90 })
+        .webp({ quality: 85, effort: 6 })
         .toFile(destPath);
     }
   } catch (err) {
@@ -106,9 +108,20 @@ function normalizeName(str: string): string {
 }
 
 const placeholderPath = path.join(iconsDir, 'placeholder.webp');
+let cachedPlaceholderBuffer: Buffer | null = null;
+
+function getPlaceholderBuffer(): Buffer | null {
+  if (!cachedPlaceholderBuffer && fs.existsSync(placeholderPath)) {
+    cachedPlaceholderBuffer = fs.readFileSync(placeholderPath);
+  }
+  return cachedPlaceholderBuffer;
+}
 
 async function ensurePlaceholderExists(): Promise<void> {
-  if (fs.existsSync(placeholderPath)) return;
+  if (fs.existsSync(placeholderPath)) {
+    getPlaceholderBuffer();
+    return;
+  }
   const svg = `<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <radialGradient id="bg" cx="50%" cy="40%" r="60%">
@@ -129,20 +142,24 @@ async function ensurePlaceholderExists(): Promise<void> {
   <text x="64" y="85" font-family="sans-serif" font-size="64" font-weight="900" fill="url(#gold)" text-anchor="middle" filter="url(#shadow)">?</text>
 </svg>`;
 
+  const targetSize = getTargetIconSize('placeholder.webp');
   if (sharp) {
     await sharp(Buffer.from(svg))
-      .webp({ quality: 90 })
+      .resize(targetSize, targetSize, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80, effort: 6 })
       .toFile(placeholderPath);
   } else {
     fs.writeFileSync(placeholderPath, Buffer.from(svg));
   }
+  cachedPlaceholderBuffer = fs.readFileSync(placeholderPath);
 }
 
 function isPlaceholder(filePath: string): boolean {
-  if (!fs.existsSync(filePath) || !fs.existsSync(placeholderPath)) return false;
+  const placeholderBuf = getPlaceholderBuffer();
+  if (!placeholderBuf || !fs.existsSync(filePath)) return false;
   try {
-    if (fs.statSync(filePath).size !== fs.statSync(placeholderPath).size) return false;
-    return fs.readFileSync(filePath).equals(fs.readFileSync(placeholderPath));
+    if (fs.statSync(filePath).size !== placeholderBuf.length) return false;
+    return fs.readFileSync(filePath).equals(placeholderBuf);
   } catch {
     return false;
   }
@@ -152,6 +169,41 @@ function applyPlaceholder(destPath: string): void {
   if (fs.existsSync(placeholderPath)) {
     fs.copyFileSync(placeholderPath, destPath);
   }
+}
+
+async function syncIconAsset(opts: {
+  label: string;
+  name: string;
+  iconPath: string;
+  matchPath?: string;
+  logMissingPlaceholder?: boolean;
+}): Promise<boolean> {
+  const { label, name, iconPath, matchPath, logMissingPlaceholder = true } = opts;
+  if (matchPath) {
+    if (!fs.existsSync(iconPath) || isPlaceholder(iconPath)) {
+      console.log(`⬇️ Downloading icon for ${label}: ${name}`);
+      const buf = await fetchBuffer(`https://assets.clashk.ing/${matchPath}`);
+      await saveSmartIcon(buf, iconPath);
+      return true;
+    }
+    return false;
+  }
+  if (!fs.existsSync(iconPath)) {
+    if (logMissingPlaceholder) {
+      console.log(`📦 [Placeholder] Asset not yet published on clashk.ing. Used placeholder for ${label}: ${name}`);
+    }
+    applyPlaceholder(iconPath);
+    return true;
+  }
+  return false;
+}
+
+function formatNumericRecord(entries: Record<number, string>, quotedKeys = false): string {
+  return Object.keys(entries)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((id) => `  ${quotedKeys ? `"${id}"` : id}: ${JSON.stringify(entries[id])}`)
+    .join(',\n');
 }
 
 export async function syncAll(): Promise<void> {
@@ -260,20 +312,9 @@ export async function syncAll(): Promise<void> {
     const eqId = eq._id - 90000000;
     currentEquipmentMapEntries[eqId] = eq.name;
     const cleanName = eq.name.replace(/\s+/g, '');
-    const iconFilename = `Icon_HV_Equipment_${cleanName}.webp`;
-    const iconPath = path.join(iconsDir, iconFilename);
-
+    const iconPath = path.join(iconsDir, `Icon_HV_Equipment_${cleanName}.webp`);
     const matchPath = equipmentMapAsset.get(normalizeName(eq.name));
-    if (matchPath) {
-      if (!fs.existsSync(iconPath) || isPlaceholder(iconPath)) {
-        console.log(`⬇️ Downloading icon for Equipment: ${eq.name}`);
-        const buf = await fetchBuffer(`https://assets.clashk.ing/${matchPath}`);
-        await saveSmartIcon(buf, iconPath);
-        newEquipments.push(eq.name);
-      }
-    } else if (!fs.existsSync(iconPath)) {
-      console.log(`📦 [Placeholder] Asset not yet published on clashk.ing. Used placeholder for Equipment: ${eq.name}`);
-      applyPlaceholder(iconPath);
+    if (await syncIconAsset({ label: 'Equipment', name: eq.name, iconPath, matchPath })) {
       newEquipments.push(eq.name);
     }
   }
@@ -281,20 +322,9 @@ export async function syncAll(): Promise<void> {
   // Also verify icons for any preserved auto-discovered equipment
   for (const eqName of Object.values(currentEquipmentMapEntries)) {
     const cleanName = eqName.replace(/\s+/g, '');
-    const iconFilename = `Icon_HV_Equipment_${cleanName}.webp`;
-    const iconPath = path.join(iconsDir, iconFilename);
-
+    const iconPath = path.join(iconsDir, `Icon_HV_Equipment_${cleanName}.webp`);
     const matchPath = equipmentMapAsset.get(normalizeName(eqName));
-    if (matchPath) {
-      if (!fs.existsSync(iconPath) || isPlaceholder(iconPath)) {
-        console.log(`⬇️ Downloading icon for Equipment: ${eqName}`);
-        const buf = await fetchBuffer(`https://assets.clashk.ing/${matchPath}`);
-        await saveSmartIcon(buf, iconPath);
-        newEquipments.push(eqName);
-      }
-    } else if (!fs.existsSync(iconPath)) {
-      console.log(`📦 [Placeholder] Asset not yet published on clashk.ing. Used placeholder for Equipment: ${eqName}`);
-      applyPlaceholder(iconPath);
+    if (await syncIconAsset({ label: 'Equipment', name: eqName, iconPath, matchPath })) {
       newEquipments.push(eqName);
     }
   }
@@ -306,38 +336,24 @@ export async function syncAll(): Promise<void> {
     const heroId = h._id - 28000000;
     currentHeroMapEntries[heroId] = h.name;
     const cleanName = h.name.replace(/\s+/g, '');
-    const iconFilename = `Icon_HV_Hero_${cleanName}.webp`;
-    const iconPath = path.join(iconsDir, iconFilename);
-
+    const iconPath = path.join(iconsDir, `Icon_HV_Hero_${cleanName}.webp`);
     const matchPath = heroMapAsset.get(normalizeName(h.name));
-    if (matchPath) {
-      if (!fs.existsSync(iconPath) || isPlaceholder(iconPath)) {
-        console.log(`⬇️ Downloading icon for Hero: ${h.name}`);
-        const buf = await fetchBuffer(`https://assets.clashk.ing/${matchPath}`);
-        await saveSmartIcon(buf, iconPath);
-      }
-    } else if (!fs.existsSync(iconPath)) {
-      applyPlaceholder(iconPath);
-    }
+    await syncIconAsset({
+      label: 'Hero',
+      name: h.name,
+      iconPath,
+      matchPath,
+      logMissingPlaceholder: false,
+    });
   }
-
-  const sortedEqIds = Object.keys(currentEquipmentMapEntries).map(Number).sort((a, b) => a - b);
-  const formattedEqEntries = sortedEqIds
-    .map(id => `  ${id}: ${JSON.stringify(currentEquipmentMapEntries[id])}`)
-    .join(',\n');
-
-  const sortedHeroIds = Object.keys(currentHeroMapEntries).map(Number).sort((a, b) => a - b);
-  const formattedHeroEntries = sortedHeroIds
-    .map(id => `  ${id}: ${JSON.stringify(currentHeroMapEntries[id])}`)
-    .join(',\n');
 
   const equipmentMapContent = `// Auto-generated mappings from static_data.json
 export const EquipmentMap: Record<number, string> = {
-${formattedEqEntries}
+${formatNumericRecord(currentEquipmentMapEntries)}
 };
 
 export const HeroMap: Record<number, string> = {
-${formattedHeroEntries}
+${formatNumericRecord(currentHeroMapEntries)}
 };
 `;
   fs.writeFileSync(equipmentMapPath, equipmentMapContent, 'utf-8');
@@ -351,20 +367,9 @@ ${formattedHeroEntries}
     const petId = p._id - 73000000;
     currentPetMapEntries[petId] = p.name;
     const cleanName = p.name.replace(/\s+/g, '_');
-    const iconFilename = `Icon_HV_Hero_Pets_${cleanName}.webp`;
-    const iconPath = path.join(iconsDir, iconFilename);
-
+    const iconPath = path.join(iconsDir, `Icon_HV_Hero_Pets_${cleanName}.webp`);
     const matchPath = petMapAsset.get(normalizeName(p.name));
-    if (matchPath) {
-      if (!fs.existsSync(iconPath) || isPlaceholder(iconPath)) {
-        console.log(`⬇️ Downloading icon for Pet: ${p.name}`);
-        const buf = await fetchBuffer(`https://assets.clashk.ing/${matchPath}`);
-        await saveSmartIcon(buf, iconPath);
-        newPets.push(p.name);
-      }
-    } else if (!fs.existsSync(iconPath)) {
-      console.log(`📦 [Placeholder] Asset not yet published on clashk.ing. Used placeholder for Pet: ${p.name}`);
-      applyPlaceholder(iconPath);
+    if (await syncIconAsset({ label: 'Pet', name: p.name, iconPath, matchPath })) {
       newPets.push(p.name);
     }
   }
@@ -400,30 +405,19 @@ ${formattedHeroEntries}
       squadsList.push(t.name);
     }
 
-    // Determine standard icon filename
-    let iconFilename: string;
-    if (isSiege) {
-      iconFilename = `Icon_HV_Siege_Machine_${t.name.replace(/ /g, '_')}.webp`;
-    } else {
-      iconFilename = `Icon_HV_${t.name.replace(/\s+/g, '_')}.webp`;
-    }
-
+    const iconFilename = isSiege
+      ? `Icon_HV_Siege_Machine_${t.name.replace(/ /g, '_')}.webp`
+      : `Icon_HV_${t.name.replace(/\s+/g, '_')}.webp`;
     const iconPath = path.join(iconsDir, iconFilename);
     const matchPath = troopMapAsset.get(normalizeName(t.name));
-    if (matchPath) {
-      if (!fs.existsSync(iconPath) || isPlaceholder(iconPath)) {
-        const categoryLabel = isSiege ? 'Siege' : isSuper ? 'Super' : isSquad ? 'Squad' : 'Regular';
-        console.log(`⬇️ Downloading icon for Troop (${categoryLabel}): ${t.name}`);
-        const buf = await fetchBuffer(`https://assets.clashk.ing/${matchPath}`);
-        await saveSmartIcon(buf, iconPath);
-        if (isSiege) newSieges.push(t.name);
-        else if (isSuper) newSupers.push(t.name);
-        else if (isSquad) newSquads.push(t.name);
-        else newTroops.push(t.name);
-      }
-    } else if (!fs.existsSync(iconPath)) {
-      console.log(`📦 [Placeholder] Asset not yet published on clashk.ing. Used placeholder for Troop: ${t.name}`);
-      applyPlaceholder(iconPath);
+    const categoryLabel = isSiege ? 'Siege' : isSuper ? 'Super' : isSquad ? 'Squad' : 'Regular';
+    const updated = await syncIconAsset({
+      label: matchPath ? `Troop (${categoryLabel})` : 'Troop',
+      name: t.name,
+      iconPath,
+      matchPath,
+    });
+    if (updated) {
       if (isSiege) newSieges.push(t.name);
       else if (isSuper) newSupers.push(t.name);
       else if (isSquad) newSquads.push(t.name);
@@ -467,43 +461,18 @@ ${formattedHeroEntries}
     currentSpellMapEntries[spellId] = s.name;
 
     const cleanSpellName = s.name.replace(/\s*Spell$/i, '').replace(/\s+/g, '_');
-    const iconFilename = `Icon_HV_Spell_${cleanSpellName}.webp`;
-    const iconPath = path.join(iconsDir, iconFilename);
+    const iconPath = path.join(iconsDir, `Icon_HV_Spell_${cleanSpellName}.webp`);
 
     const norm1 = normalizeName(s.name);
     const norm2 = normalizeName(s.name.replace(/\s*Spell$/i, ''));
     const matchPath = spellMapAsset.get(norm1) || spellMapAsset.get(norm2);
 
-    if (matchPath) {
-      if (!fs.existsSync(iconPath) || isPlaceholder(iconPath)) {
-        console.log(`⬇️ Downloading icon for Spell: ${s.name}`);
-        const buf = await fetchBuffer(`https://assets.clashk.ing/${matchPath}`);
-        await saveSmartIcon(buf, iconPath);
-        newSpells.push(s.name);
-      }
-    } else if (!fs.existsSync(iconPath)) {
-      console.log(`📦 [Placeholder] Asset not yet published on clashk.ing. Used placeholder for Spell: ${s.name}`);
-      applyPlaceholder(iconPath);
+    if (await syncIconAsset({ label: 'Spell', name: s.name, iconPath, matchPath })) {
       newSpells.push(s.name);
     }
   }
 
   // 8. Update src/data/UnitMap.ts
-  const sortedTroopIds = Object.keys(currentTroopMapEntries).map(Number).sort((a, b) => a - b);
-  const formattedTroopEntries = sortedTroopIds
-    .map(id => `  "${id}": ${JSON.stringify(currentTroopMapEntries[id])}`)
-    .join(',\n');
-
-  const sortedSpellIds = Object.keys(currentSpellMapEntries).map(Number).sort((a, b) => a - b);
-  const formattedSpellEntries = sortedSpellIds
-    .map(id => `  "${id}": ${JSON.stringify(currentSpellMapEntries[id])}`)
-    .join(',\n');
-
-  const sortedPetIds = Object.keys(currentPetMapEntries).map(Number).sort((a, b) => a - b);
-  const formattedPetEntries = sortedPetIds
-    .map(id => `  "${id}": ${JSON.stringify(currentPetMapEntries[id])}`)
-    .join(',\n');
-
   const formattedSieges = siegeMachinesList
     .map(s => JSON.stringify(s))
     .join(', ');
@@ -518,15 +487,15 @@ ${formattedHeroEntries}
 
   const unitMapContent = `// Auto-generated mappings from static_data.json
 export const TroopMap: Record<number, string> = {
-${formattedTroopEntries}
+${formatNumericRecord(currentTroopMapEntries, true)}
 };
 
 export const SpellMap: Record<number, string> = {
-${formattedSpellEntries}
+${formatNumericRecord(currentSpellMapEntries, true)}
 };
 
 export const PetMap: Record<number, string> = {
-${formattedPetEntries}
+${formatNumericRecord(currentPetMapEntries, true)}
 };
 
 export const ALL_SIEGE_MACHINES = new Set([

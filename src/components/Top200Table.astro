@@ -1,15 +1,22 @@
 ---
 import type { PlayerData } from '../types';
 import PlayerRow from './PlayerRow.astro';
-import { getCoreArmyName } from '../utils/dataUtils';
+import { getCoreArmyName } from '../utils/compactData';
+import { basePath } from '../utils/iconUtils';
 
 interface Props {
   players: PlayerData[];
   isArchived?: boolean;
   badgeLabel?: string;
+  playersScope?: string;
 }
 
-const { players = [], isArchived = false, badgeLabel } = Astro.props;
+const { players = [], isArchived = false, badgeLabel, playersScope = 'live' } = Astro.props;
+
+const itemsPerPage = 20;
+const initialPlayers = players.slice(0, itemsPerPage);
+const totalPages = Math.ceil(players.length / itemsPerPage) || 1;
+const playersUrl = `${basePath}data/players/${playersScope}.json`;
 
 const armyCounts = new Map<string, number>();
 for (const p of players) {
@@ -24,7 +31,13 @@ const armyOptions = Array.from(armyCounts.entries())
   .sort((a, b) => b[1] - a[1])
   .map(([name, count]) => ({ name, count }));
 ---
-<div id="top200-card" class="bg-[#603813] rounded-2xl shadow-xl border-4 border-[#603813] flex flex-col overflow-hidden">
+<div
+  id="top200-card"
+  data-players-url={playersUrl}
+  data-archived={isArchived ? '1' : '0'}
+  data-total-count={players.length}
+  class="bg-[#603813] rounded-2xl shadow-xl border-4 border-[#603813] flex flex-col overflow-hidden"
+>
   <div class="bg-gradient-to-r from-blue-600 to-indigo-600 p-3 border-b-4 border-black/15 flex items-center gap-3 shrink-0">
     <div class="w-12 h-12 flex items-center justify-center text-3xl leading-none drop-shadow-lg shrink-0 select-none" role="img" aria-label="Trophy">🏆</div>
     <div class="min-w-0 flex items-center gap-2.5 flex-wrap">
@@ -91,21 +104,21 @@ const armyOptions = Array.from(armyCounts.entries())
         </div>
 
         <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0" id="pagination-controls">
-          <button type="button" id="prev-page" aria-label="Previous page" class="px-3 py-1.5 bg-[#fbf6ea] border border-[#c4a481] text-[#603813] rounded-lg hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-black shadow-2xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#603813]">Previous</button>
-          <span id="page-info" class="text-xs sm:text-sm font-black text-[#603813] px-1 tabular-nums">Page 1 of 1</span>
-          <button type="button" id="next-page" aria-label="Next page" class="px-3 py-1.5 bg-[#fbf6ea] border border-[#c4a481] text-[#603813] rounded-lg hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-black shadow-2xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#603813]">Next</button>
+          <button type="button" id="prev-page" disabled aria-label="Previous page" class="px-3 py-1.5 bg-[#fbf6ea] border border-[#c4a481] text-[#603813] rounded-lg hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-black shadow-2xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#603813]">Previous</button>
+          <span id="page-info" class="text-xs sm:text-sm font-black text-[#603813] px-1 tabular-nums">Page 1 of {totalPages}</span>
+          <button type="button" id="next-page" disabled={totalPages <= 1} aria-label="Next page" class="px-3 py-1.5 bg-[#fbf6ea] border border-[#c4a481] text-[#603813] rounded-lg hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-black shadow-2xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#603813]">Next</button>
         </div>
       </div>
 
       <div id="results-summary" aria-live="polite" class="text-[11px] font-bold text-[#603813]/80 mb-2.5 px-1 tabular-nums">
-        Showing {Math.min(20, players.length)} of {players.length} players
+        {players.length > 0 ? `Showing 1–${initialPlayers.length} of ${players.length} players` : '0 matching players'}
       </div>
 
       <!-- Players List -->
       <div class="w-full" id="players-table-wrapper">
         <div id="players-list" class="space-y-2.5">
-          {players.map(player => (
-            <PlayerRow player={player} hideBattlelog={isArchived} />
+          {initialPlayers.map((player, idx) => (
+            <PlayerRow player={player} hideBattlelog={isArchived} eager={idx < 3} />
           ))}
           {players.length === 0 && <div class="text-[#603813]/70 text-sm italic p-4 text-center">No players found.</div>}
           <div id="search-no-results" class="text-[#603813]/80 font-bold text-sm p-6 text-center hidden space-y-2">
@@ -118,23 +131,37 @@ const armyOptions = Array.from(armyCounts.entries())
       </div>
 
       <!-- Bottom Pagination Controls -->
-      <div id="bottom-pagination" class="flex items-center justify-between sm:justify-end gap-2 mt-4 pt-3 border-t border-[#c4a481]/60">
-        <button type="button" id="prev-page-bottom" aria-label="Previous page" class="px-3 py-1.5 bg-[#fbf6ea] border border-[#c4a481] text-[#603813] rounded-lg hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-black shadow-2xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#603813]">Previous</button>
-        <span id="page-info-bottom" class="text-xs sm:text-sm font-black text-[#603813] px-1 tabular-nums">Page 1 of 1</span>
-        <button type="button" id="next-page-bottom" aria-label="Next page" class="px-3 py-1.5 bg-[#fbf6ea] border border-[#c4a481] text-[#603813] rounded-lg hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-black shadow-2xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#603813]">Next</button>
+      <div id="bottom-pagination" class="flex items-center justify-between sm:justify-end gap-2 mt-4 pt-3 border-t border-[#c4a481]/60" style={players.length === 0 ? 'display: none;' : undefined}>
+        <button type="button" id="prev-page-bottom" disabled aria-label="Previous page" class="px-3 py-1.5 bg-[#fbf6ea] border border-[#c4a481] text-[#603813] rounded-lg hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-black shadow-2xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#603813]">Previous</button>
+        <span id="page-info-bottom" class="text-xs sm:text-sm font-black text-[#603813] px-1 tabular-nums">Page 1 of {totalPages}</span>
+        <button type="button" id="next-page-bottom" disabled={totalPages <= 1} aria-label="Next page" class="px-3 py-1.5 bg-[#fbf6ea] border border-[#c4a481] text-[#603813] rounded-lg hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-black shadow-2xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#603813]">Next</button>
       </div>
     </div>
   </div>
 </div>
 
 <script>
-  document.addEventListener('astro:page-load', () => {
+  import type { PlayerData } from '../types';
+  import { buildPlayerSearchIndex, getCoreArmyName } from '../utils/compactData';
+  import { loadPlayersData, prefetchPlayersData, renderPlayerRow } from '../scripts/armyRenderer';
+
+  interface IndexedPlayer {
+    player: PlayerData;
+    coreArmy: string;
+    searchBlob: string;
+    rank: number;
+    atkRate: number;
+    prevRank: number;
+  }
+
+  function wireTop200Table() {
+    const top200Card = document.getElementById('top200-card') as HTMLElement | null;
     const playersList = document.getElementById('players-list');
-    if (!playersList) {
-      const strayRows = Array.from(document.querySelectorAll('.player-row')) as HTMLElement[];
-      strayRows.forEach(row => row.style.display = '');
-      return; 
-    }
+    if (!top200Card || !playersList || top200Card.dataset.wired === '1') return;
+    top200Card.dataset.wired = '1';
+
+    const playersUrl = top200Card.getAttribute('data-players-url') || '';
+    const isArchived = top200Card.getAttribute('data-archived') === '1';
 
     const searchInput = document.getElementById('player-search') as HTMLInputElement | null;
     const armyFilter = document.getElementById('army-filter') as HTMLSelectElement | null;
@@ -149,40 +176,80 @@ const armyOptions = Array.from(armyCounts.entries())
     const nextBtnBottom = document.getElementById('next-page-bottom') as HTMLButtonElement | null;
     const pageInfoBottom = document.getElementById('page-info-bottom');
     const bottomPagination = document.getElementById('bottom-pagination');
-    const top200Card = document.getElementById('top200-card');
     const noResultsEl = document.getElementById('search-no-results');
 
-    const indexedRows = (Array.from(playersList.querySelectorAll('.player-row')) as HTMLElement[]).map(el => ({
-      el,
-      coreArmy: (el.getAttribute('data-core-army') || '').toLowerCase(),
-      searchBlob: (el.getAttribute('data-search') || '').toLowerCase(),
-      rank: parseInt(el.getAttribute('data-rank') || '999999', 10),
-      atkRate: parseFloat(el.getAttribute('data-atk-rate') || '-1'),
-      prevRank: parseInt(el.getAttribute('data-prev-rank') || '999999', 10),
-    }));
-    
-    let currentPage = 1;
     const itemsPerPage = 20;
-    let filteredRows = indexedRows;
+    let currentPage = 1;
+    let indexedPlayers: IndexedPlayer[] | null = null;
+    let filteredPlayers: IndexedPlayer[] = [];
+    let indexPromise: Promise<IndexedPlayer[]> | null = null;
+    let searchTimer = 0;
+    let historyTimer = 0;
+    let renderGeneration = 0;
 
-    const matchesFilters = (item: { coreArmy: string; searchBlob: string }, q: string, selectedArmy: string) => {
+    const ensureIndexedPlayers = (): Promise<IndexedPlayer[]> => {
+      if (indexedPlayers) return Promise.resolve(indexedPlayers);
+      if (!indexPromise) {
+        indexPromise = loadPlayersData(playersUrl).then((players) => {
+          indexedPlayers = players.map((player) => {
+            const coreArmy = player.armyType ? getCoreArmyName(player.armyType).toLowerCase() : '';
+            const atkRate =
+              player.attackCount && player.attackCount > 0
+                ? ((player.threeStarCount || 0) / player.attackCount) * 100
+                : -1;
+            return {
+              player,
+              coreArmy,
+              searchBlob: buildPlayerSearchIndex(player, coreArmy),
+              rank: player.rank,
+              atkRate,
+              prevRank: player.prevSeasonRank ?? 999999,
+            };
+          });
+          return indexedPlayers;
+        }).catch((err) => {
+          indexPromise = null;
+          throw err;
+        });
+      }
+      return indexPromise;
+    };
+
+    const matchesFilters = (item: IndexedPlayer, q: string, selectedArmy: string) => {
       if (selectedArmy && item.coreArmy !== selectedArmy) return false;
       if (!q) return true;
       if (item.searchBlob.includes(q)) return true;
       const tokens = q.split(/[\s,]+/).filter(Boolean);
-      return tokens.every(token => item.searchBlob.includes(token));
+      return tokens.every((token) => item.searchBlob.includes(token));
     };
 
-    const applyFilters = () => {
+    const scheduleHistorySync = () => {
+      if (historyTimer) window.clearTimeout(historyTimer);
+      historyTimer = window.setTimeout(() => {
+        const url = new URL(window.location.href);
+        if (searchInput?.value) url.searchParams.set('search', searchInput.value);
+        else url.searchParams.delete('search');
+        if (armyFilter?.value) url.searchParams.set('army', armyFilter.value);
+        else url.searchParams.delete('army');
+        if (sortSelect?.value && sortSelect.value !== 'rank') url.searchParams.set('sort', sortSelect.value);
+        else url.searchParams.delete('sort');
+        if (currentPage > 1) url.searchParams.set('page', currentPage.toString());
+        else url.searchParams.delete('page');
+        window.history.replaceState({}, '', url);
+      }, 150);
+    };
+
+    const applyFilters = (allItems: IndexedPlayer[]) => {
       const q = (searchInput?.value || '').toLowerCase().trim();
       const selectedArmy = (armyFilter?.value || '').toLowerCase().trim();
       const sortBy = sortSelect?.value || 'rank';
 
-      filteredRows = (!q && !selectedArmy)
-        ? [...indexedRows]
-        : indexedRows.filter(item => matchesFilters(item, q, selectedArmy));
+      filteredPlayers =
+        !q && !selectedArmy
+          ? [...allItems]
+          : allItems.filter((item) => matchesFilters(item, q, selectedArmy));
 
-      filteredRows.sort((a, b) => {
+      filteredPlayers.sort((a, b) => {
         if (sortBy === 'atk-rate') {
           if (b.atkRate !== a.atkRate) return b.atkRate - a.atkRate;
           return a.rank - b.rank;
@@ -199,8 +266,21 @@ const armyOptions = Array.from(armyCounts.entries())
       }
     };
 
-    const render = (scrollToTop = false) => {
-      const totalItems = filteredRows.length;
+    const render = async (scrollToTop = false, refilter = true) => {
+      const gen = ++renderGeneration;
+      let allItems: IndexedPlayer[];
+      try {
+        allItems = await ensureIndexedPlayers();
+      } catch {
+        return;
+      }
+      if (gen !== renderGeneration) return;
+
+      if (refilter) {
+        applyFilters(allItems);
+      }
+
+      const totalItems = filteredPlayers.length;
       const totalPages = Math.ceil(totalItems / itemsPerPage) || 1;
       if (currentPage > totalPages) currentPage = totalPages;
       if (currentPage < 1) currentPage = 1;
@@ -233,29 +313,21 @@ const armyOptions = Array.from(armyCounts.entries())
         }
       }
 
-      for (const item of indexedRows) {
-        item.el.style.display = 'none';
-      }
-
+      const fragment = document.createDocumentFragment();
       for (let i = startIdx; i < endIdx; i++) {
-        const rowEl = filteredRows[i].el;
-        playersList.appendChild(rowEl);
-        rowEl.style.display = 'flex';
+        fragment.appendChild(
+          renderPlayerRow(filteredPlayers[i].player, { hideBattlelog: isArchived, eager: false })
+        );
       }
-      if (noResultsEl) playersList.appendChild(noResultsEl);
-      
-      const url = new URL(window.location.href);
-      if (searchInput?.value) url.searchParams.set('search', searchInput.value);
-      else url.searchParams.delete('search');
-      if (armyFilter?.value) url.searchParams.set('army', armyFilter.value);
-      else url.searchParams.delete('army');
-      if (sortSelect?.value && sortSelect.value !== 'rank') url.searchParams.set('sort', sortSelect.value);
-      else url.searchParams.delete('sort');
-      if (currentPage > 1) url.searchParams.set('page', currentPage.toString());
-      else url.searchParams.delete('page');
-      window.history.replaceState({}, '', url);
+      if (noResultsEl) {
+        playersList.replaceChildren(fragment, noResultsEl);
+      } else {
+        playersList.replaceChildren(fragment);
+      }
 
-      if (scrollToTop && top200Card) {
+      scheduleHistorySync();
+
+      if (scrollToTop) {
         const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         top200Card.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
       }
@@ -265,32 +337,29 @@ const armyOptions = Array.from(armyCounts.entries())
       if (searchInput) searchInput.value = '';
       if (armyFilter) armyFilter.value = '';
       if (sortSelect) sortSelect.value = 'rank';
-      applyFilters();
       currentPage = 1;
-      render();
+      render(false, true);
       searchInput?.focus();
     };
 
     if (searchInput) {
       searchInput.addEventListener('input', () => {
-        applyFilters();
-        currentPage = 1;
-        render();
+        if (searchTimer) window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(() => {
+          currentPage = 1;
+          render(false, true);
+        }, 80);
       });
     }
 
-    if (armyFilter) {
-      armyFilter.addEventListener('change', () => {
-        applyFilters();
-        currentPage = 1;
-        render();
-      });
-    }
+    armyFilter?.addEventListener('change', () => {
+      currentPage = 1;
+      render(false, true);
+    });
 
     sortSelect?.addEventListener('change', () => {
-      applyFilters();
       currentPage = 1;
-      render();
+      render(false, true);
     });
 
     clearBtn?.addEventListener('click', resetFilters);
@@ -299,59 +368,67 @@ const armyOptions = Array.from(armyCounts.entries())
     prevBtn?.addEventListener('click', () => {
       if (currentPage > 1) {
         currentPage--;
-        render();
+        render(false, false);
       }
     });
 
-    nextBtn?.addEventListener('click', () => {
-      const totalPages = Math.ceil(filteredRows.length / itemsPerPage) || 1;
+    nextBtn?.addEventListener('click', async () => {
+      if (!indexedPlayers) await ensureIndexedPlayers();
+      if (filteredPlayers.length === 0 && indexedPlayers) applyFilters(indexedPlayers);
+      const totalPages = Math.ceil(filteredPlayers.length / itemsPerPage) || 1;
       if (currentPage < totalPages) {
         currentPage++;
-        render();
+        render(false, false);
       }
     });
 
     prevBtnBottom?.addEventListener('click', () => {
       if (currentPage > 1) {
         currentPage--;
-        render(true);
+        render(true, false);
       }
     });
 
-    nextBtnBottom?.addEventListener('click', () => {
-      const totalPages = Math.ceil(filteredRows.length / itemsPerPage) || 1;
+    nextBtnBottom?.addEventListener('click', async () => {
+      if (!indexedPlayers) await ensureIndexedPlayers();
+      if (filteredPlayers.length === 0 && indexedPlayers) applyFilters(indexedPlayers);
+      const totalPages = Math.ceil(filteredPlayers.length / itemsPerPage) || 1;
       if (currentPage < totalPages) {
         currentPage++;
-        render(true);
+        render(true, false);
       }
     });
+
+    const warmPlayersData = () => prefetchPlayersData(playersUrl);
+    for (const el of [searchInput, armyFilter, sortSelect, prevBtn, nextBtn, prevBtnBottom, nextBtnBottom]) {
+      el?.addEventListener('pointerenter', warmPlayersData, { once: true, passive: true });
+      el?.addEventListener('focus', warmPlayersData, { once: true, passive: true });
+    }
 
     const urlParams = new URLSearchParams(window.location.search);
     const searchParam = urlParams.get('search');
     const armyParam = urlParams.get('army');
     const sortParam = urlParams.get('sort');
     const pageParam = urlParams.get('page');
-    
-    if (searchParam && searchInput) {
-      searchInput.value = searchParam;
-    }
-    if (armyParam && armyFilter) {
-      armyFilter.value = armyParam.toLowerCase();
-    }
-    if (sortParam && sortSelect) {
-      sortSelect.value = sortParam;
-    }
-    applyFilters();
-    if (pageParam) {
-      currentPage = parseInt(pageParam, 10) || 1;
-    }
-    
-    render();
-  });
-</script>
 
-<style>
-  #players-list .player-row:nth-child(n+21) {
-    display: none;
+    if (searchParam && searchInput) searchInput.value = searchParam;
+    if (armyParam && armyFilter) armyFilter.value = armyParam.toLowerCase();
+    if (sortParam && sortSelect) sortSelect.value = sortParam;
+    const parsedPage = pageParam ? parseInt(pageParam, 10) || 1 : 1;
+
+    if (searchParam || armyParam || (sortParam && sortParam !== 'rank') || parsedPage > 1) {
+      currentPage = parsedPage;
+      render(false, true);
+    } else if (playersUrl) {
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+      if (ric) {
+        ric(warmPlayersData, { timeout: 1200 });
+      } else {
+        window.setTimeout(warmPlayersData, 400);
+      }
+    }
   }
-</style>
+
+  document.addEventListener('astro:page-load', wireTop200Table);
+  wireTop200Table();
+</script>

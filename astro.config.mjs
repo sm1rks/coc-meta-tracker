@@ -8,7 +8,7 @@ export default defineConfig({
   output: 'static',
   site: 'https://sm1rks.github.io',
   base: '/coc-meta-tracker',
-  integrations: [sitemap()],
+  integrations: [sitemap({ filter: (page) => !page.includes('/data/') })],
   vite: {
     plugins: [tailwindcss()],
   },

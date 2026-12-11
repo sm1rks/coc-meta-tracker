@@ -1,6 +1,7 @@
 ---
 import { getHeroIcon, getEqIcon, getPetIcon, getSiegeMachineIcon, getTroopIcon, getSpellIcon } from '../utils/iconUtils';
 import { formatSquadTooltip } from '../utils/squadUtils';
+import { getCcBoxClasses, getHeroImageClass, sortHeroesByOrder } from '../utils/armyDisplay';
 
 export interface NormalizedHero {
   name: string;
@@ -20,6 +21,7 @@ export interface Props {
   siegeMachine?: string | null;
   ccTroops?: UnitCount[];
   ccSpells?: UnitCount[];
+  eager?: boolean;
 }
 
 const {
@@ -29,35 +31,11 @@ const {
   siegeMachine = null,
   ccTroops = [],
   ccSpells = [],
+  eager = false,
 } = Astro.props;
 
-const HERO_ORDER = [
-  "Barbarian King",
-  "Archer Queen",
-  "Grand Warden",
-  "Royal Champion",
-  "Minion Prince",
-  "Dragon Duke"
-];
-
-const sortedHeroes = [...heroes].sort((a, b) => {
-  const idxA = HERO_ORDER.indexOf(a.name);
-  const idxB = HERO_ORDER.indexOf(b.name);
-  return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
-});
-
-const getHeroImageClass = (hero: string) => {
-  if (hero === 'Minion Prince') return 'scale-100 object-top';
-  if (hero === 'Grand Warden' || hero === 'Barbarian King' || hero === 'Archer Queen') return 'scale-110 object-top';
-  return 'scale-110 object-center';
-};
-
-const getCcBoxClasses = (ccUnitsCount: number) => {
-  const base = "shrink-0 flex flex-wrap items-center justify-center content-center gap-1 rounded-lg px-2 py-1.5 @[600px]:p-1.5 border border-[#c4a481] bg-white/65 shadow-sm self-center w-full @[600px]:w-[150px]";
-  return ccUnitsCount <= 8
-    ? `${base} @[600px]:min-h-[86px]`
-    : `${base} @[600px]:min-h-[112px]`;
-};
+const imgLoading = eager ? 'eager' : 'lazy';
+const sortedHeroes = sortHeroesByOrder(heroes);
 
 const ccUnitsCount = ccTroops.length + ccSpells.length;
 const ccBoxClasses = getCcBoxClasses(ccUnitsCount);
@@ -74,12 +52,12 @@ const hasCc = ccTroops.length > 0 || ccSpells.length > 0;
           return (
             <div class="flex flex-col items-center justify-start rounded-lg border border-[#c4a481]/80 bg-white/75 p-1 flex-1 max-w-[66px] @[600px]:flex-none @[600px]:w-[52px] shrink-0 gap-1 h-fit shadow-sm">
               <div class="cursor-help w-7.5 h-7.5 rounded bg-gradient-to-b from-[#f4e4c1]/60 to-[#e3cba0]/80 overflow-hidden shrink-0 border border-[#c4a481]" data-tooltip={h.name}>
-                <img src={getHeroIcon(h.name)} alt={h.name} width="30" height="30" loading="lazy" decoding="async" class={`w-full h-full object-cover ${getHeroImageClass(h.name)}`} />
+                <img src={getHeroIcon(h.name)} alt={h.name} width="30" height="30" loading={imgLoading} decoding="async" class={`w-full h-full object-cover ${getHeroImageClass(h.name)}`} />
               </div>
 
               {h.pet ? (
                 <div class="cursor-help w-7 h-7 rounded bg-white/80 overflow-hidden shrink-0 border border-[#c4a481]/80" data-tooltip={h.pet}>
-                  <img src={getPetIcon(h.pet)} alt={h.pet} width="28" height="28" loading="lazy" decoding="async" class="unit-img" />
+                  <img src={getPetIcon(h.pet)} alt={h.pet} width="28" height="28" loading={imgLoading} decoding="async" class="unit-img" />
                 </div>
               ) : (
                 <div class="w-7 h-7 rounded border border-dashed border-[#c4a481]/60 shrink-0 bg-[#603813]/5 flex items-center justify-center text-[10px] text-[#603813]/30 select-none" aria-hidden="true">-</div>
@@ -91,7 +69,7 @@ const hasCc = ccTroops.length > 0 || ccSpells.length > 0;
                   if (eq) {
                     return (
                       <div class="cursor-help w-5 h-5 rounded bg-amber-50/90 overflow-hidden shrink-0 border border-[#c4a481]/80" data-tooltip={eq}>
-                        <img src={getEqIcon(eq)} alt={eq} width="20" height="20" loading="lazy" decoding="async" class="unit-img" />
+                        <img src={getEqIcon(eq)} alt={eq} width="20" height="20" loading={imgLoading} decoding="async" class="unit-img" />
                       </div>
                     );
                   }
@@ -108,7 +86,7 @@ const hasCc = ccTroops.length > 0 || ccSpells.length > 0;
       {troops.map(t => (
         <div class="flex flex-col items-center shrink-0">
           <div class="unit-tile" data-tooltip={formatSquadTooltip(t.name)}>
-            <img src={getTroopIcon(t.name)} alt={t.name} width="30" height="30" loading="lazy" decoding="async" class="unit-img" />
+            <img src={getTroopIcon(t.name)} alt={t.name} width="30" height="30" loading={imgLoading} decoding="async" class="unit-img" />
           </div>
           <span class="unit-count">x{t.count}</span>
         </div>
@@ -123,7 +101,7 @@ const hasCc = ccTroops.length > 0 || ccSpells.length > 0;
           {spells.map(s => (
             <div class="flex flex-col items-center shrink-0">
               <div class="unit-tile" data-tooltip={s.name}>
-                <img src={getSpellIcon(s.name)} alt={s.name} width="30" height="30" loading="lazy" decoding="async" class="unit-img" />
+                <img src={getSpellIcon(s.name)} alt={s.name} width="30" height="30" loading={imgLoading} decoding="async" class="unit-img" />
               </div>
               <span class="unit-count">x{s.count}</span>
             </div>
@@ -132,7 +110,7 @@ const hasCc = ccTroops.length > 0 || ccSpells.length > 0;
           {siegeMachine && (
             <div class="flex flex-col items-center shrink-0">
               <div class="cursor-help w-7.5 h-7.5 rounded border shadow-sm overflow-hidden bg-orange-50 border-orange-300/80" data-tooltip={siegeMachine}>
-                <img src={getSiegeMachineIcon(siegeMachine)} alt={siegeMachine} width="30" height="30" loading="lazy" decoding="async" class="unit-img" />
+                <img src={getSiegeMachineIcon(siegeMachine)} alt={siegeMachine} width="30" height="30" loading={imgLoading} decoding="async" class="unit-img" />
               </div>
               <span class="unit-count">x1</span>
             </div>
@@ -149,7 +127,7 @@ const hasCc = ccTroops.length > 0 || ccSpells.length > 0;
         {ccTroops.map(t => (
           <div class="flex flex-col items-center shrink-0">
             <div class="cc-unit-tile" data-tooltip={`${t.name} (CC)`}>
-              <img src={getTroopIcon(t.name)} alt={t.name} width="28" height="28" loading="lazy" decoding="async" class="unit-img" />
+              <img src={getTroopIcon(t.name)} alt={t.name} width="28" height="28" loading={imgLoading} decoding="async" class="unit-img" />
             </div>
             <span class="cc-unit-count">x{t.count}</span>
           </div>
@@ -157,7 +135,7 @@ const hasCc = ccTroops.length > 0 || ccSpells.length > 0;
         {ccSpells.map(s => (
           <div class="flex flex-col items-center shrink-0">
             <div class="cc-unit-tile" data-tooltip={`${s.name} (CC)`}>
-              <img src={getSpellIcon(s.name)} alt={s.name} width="28" height="28" loading="lazy" decoding="async" class="unit-img" />
+              <img src={getSpellIcon(s.name)} alt={s.name} width="28" height="28" loading={imgLoading} decoding="async" class="unit-img" />
             </div>
             <span class="cc-unit-count">x{s.count}</span>
           </div>

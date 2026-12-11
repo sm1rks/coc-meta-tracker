@@ -1,11 +1,13 @@
 import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
+import { getTargetIconSize } from '../src/utils/iconUtils.ts';
 
 // Disable sharp cache to prevent file locking/EBUSY on Windows
 sharp.cache(false);
 
 const iconsDir = path.join(process.cwd(), 'public', 'icons');
+const forceRecompress = process.argv.includes('--recompress');
 
 async function run() {
   if (!fs.existsSync(iconsDir)) {
@@ -23,19 +25,20 @@ async function run() {
   for (const file of files) {
     const filePath = path.join(iconsDir, file);
     const ext = file.toLowerCase();
+    const targetSize = getTargetIconSize(file);
 
     if (ext.endsWith('.png')) {
       const webpFilename = file.substring(0, file.length - 4) + '.webp';
       const webpPath = path.join(iconsDir, webpFilename);
+      const webpTargetSize = getTargetIconSize(webpFilename);
 
       try {
         const origStats = fs.statSync(filePath);
         totalOriginalSize += origStats.size;
 
-        // Convert PNG to WebP with resize and quality 80
         await sharp(filePath)
-          .resize(128, 128, { fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 80 })
+          .resize(webpTargetSize, webpTargetSize, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 80, effort: 6 })
           .toFile(webpPath);
 
         const newStats = fs.statSync(webpPath);
@@ -44,7 +47,6 @@ async function run() {
 
         console.log(`Converted & Resized: ${file} -> ${webpFilename} (${(origStats.size / 1024).toFixed(1)} KB -> ${(newStats.size / 1024).toFixed(1)} KB, -${(((origStats.size - newStats.size) / origStats.size) * 100).toFixed(1)}%)`);
 
-        // Delete the original PNG file
         fs.unlinkSync(filePath);
       } catch (err) {
         console.error(`Failed to convert ${file}:`, err);
@@ -53,26 +55,30 @@ async function run() {
       try {
         const origStats = fs.statSync(filePath);
         const metadata = await sharp(filePath).metadata();
+        const needsResize =
+          (metadata.width && metadata.width > targetSize) ||
+          (metadata.height && metadata.height > targetSize);
 
-        // Only resize if dimensions are larger than 128px
-        if ((metadata.width && metadata.width > 128) || (metadata.height && metadata.height > 128)) {
+        if (needsResize || forceRecompress) {
           totalOriginalSize += origStats.size;
           const tempPath = filePath + '.tmp';
 
           await sharp(filePath)
-            .resize(128, 128, { fit: 'inside', withoutEnlargement: true })
-            .webp({ quality: 80 })
+            .resize(targetSize, targetSize, { fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 80, effort: 6 })
             .toFile(tempPath);
 
-          // Swap file
-          fs.unlinkSync(filePath);
-          fs.renameSync(tempPath, filePath);
-
-          const newStats = fs.statSync(filePath);
-          totalNewSize += newStats.size;
-          processedCount++;
-
-          console.log(`Resized: ${file} (${metadata.width}x${metadata.height}) (${(origStats.size / 1024).toFixed(1)} KB -> ${(newStats.size / 1024).toFixed(1)} KB, -${(((origStats.size - newStats.size) / origStats.size) * 100).toFixed(1)}%)`);
+          const newStats = fs.statSync(tempPath);
+          if (newStats.size < origStats.size || needsResize) {
+            fs.unlinkSync(filePath);
+            fs.renameSync(tempPath, filePath);
+            totalNewSize += newStats.size;
+            processedCount++;
+            console.log(`Resized: ${file} (${metadata.width}x${metadata.height} -> <=${targetSize}px) (${(origStats.size / 1024).toFixed(1)} KB -> ${(newStats.size / 1024).toFixed(1)} KB, -${(((origStats.size - newStats.size) / origStats.size) * 100).toFixed(1)}%)`);
+          } else {
+            fs.unlinkSync(tempPath);
+            totalOriginalSize -= origStats.size;
+          }
         }
       } catch (err) {
         console.error(`Failed to resize ${file}:`, err);

@@ -1,12 +1,9 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import StatsView from '../components/StatsView.astro';
-import { getMetaViews, getTimeframeMeta } from '../utils/dataUtils';
+import { getDefaultViewContext } from '../utils/dataUtils';
 
-const views = getMetaViews();
-const timeframes = views?.timeframes || [];
-const currentTimeframe = timeframes.find((tf) => tf.id === views?.defaultTimeframeId) || timeframes[0];
-const metaData = views && currentTimeframe ? getTimeframeMeta(views, currentTimeframe.id) : null;
+const { timeframes, currentTimeframe, metaData } = getDefaultViewContext();
 ---
 
 <Layout

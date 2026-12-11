@@ -359,4 +359,102 @@ test('Trend Logic: applyTrends computes 24h usage and 3-star deltas', async () =
   assert.strictEqual(currMeta.ccTroopCombos[0].usageDelta, 2.5);
 });
 
+test('Compact Data: player, army comp, and battlelog round-trips preserve fields and prefixes', async () => {
+  const {
+    ARMY_LINK_PREFIX,
+    CLAN_BADGE_PREFIX,
+    serializePlayer,
+    deserializePlayer,
+    serializeArmyComp,
+    deserializeArmyComp,
+    serializeBattleEntry,
+    deserializeBattleEntry,
+    sanitizeBattlelogTag,
+  } = await import('../src/utils/compactData.ts');
+
+  const samplePlayer = {
+    rank: 1,
+    name: 'TestPlayer',
+    tag: '#2PP9RLYVC',
+    trophies: 6150,
+    attackWins: 42,
+    defenseWins: 3,
+    prevSeasonRank: 5,
+    prevSeasonTrophies: 6080,
+    clanName: 'Top Clan',
+    clanBadge: `${CLAN_BADGE_PREFIX}200/abc.png`,
+    armyType: 'Fireball Thrower',
+    attackCount: 8,
+    threeStarCount: 6,
+    defenseCount: 8,
+    heroes: [{ hero: 'Grand Warden', combo: 'Eternal Tome + Fireball', pet: 'Sneezy' }],
+    siegeMachine: 'Troop Launcher',
+    superTroops: ['Super Wall Breaker'],
+    armyLink: `${ARMY_LINK_PREFIX}h2p16e4_35`,
+    troops: [{ name: 'Thrower', count: 4 }],
+    spells: [{ name: 'Rage Spell', count: 2 }],
+    ccTroops: [{ name: 'Ice Golem', count: 1 }],
+    ccSpells: [{ name: 'Freeze Spell', count: 1 }],
+  };
+
+  const compactPlayer = serializePlayer(samplePlayer);
+  assert.strictEqual(compactPlayer.al, 'h2p16e4_35');
+  assert.strictEqual(compactPlayer.cb, '200/abc.png');
+  assert.deepStrictEqual(deserializePlayer(compactPlayer), samplePlayer);
+
+  const sampleComp = {
+    heroes: [{ name: 'Archer Queen', equipment: 'Giant Arrow + Healer Puppet', pet: 'Frosty' }],
+    troops: [{ name: 'Dragon', count: 10 }],
+    spells: [{ name: 'Rage Spell', count: 3 }],
+    siegeMachine: 'Battle Blimp',
+    ccTroops: [{ name: 'Balloon', count: 9 }],
+    ccSpells: [{ name: 'Clone Spell', count: 1 }],
+  };
+  assert.deepStrictEqual(deserializeArmyComp(serializeArmyComp(sampleComp)), sampleComp);
+
+  const sampleBattle = {
+    attack: true,
+    battleType: 'legend',
+    stars: 3,
+    destructionPercentage: 100,
+    opponentName: 'Opponent',
+    battleTimestamp: '20261211T212754.000Z',
+    battleTime: 145,
+    armyType: 'Hydra',
+    armyLink: `${ARMY_LINK_PREFIX}u10x8`,
+  };
+  const compactBattle = serializeBattleEntry(sampleBattle);
+  assert.strictEqual(compactBattle[7], 'u10x8');
+  assert.deepStrictEqual(deserializeBattleEntry(compactBattle), sampleBattle);
+  assert.strictEqual(sanitizeBattlelogTag('#2PP/9R*LYVC'), '2PP9RLYVC');
+});
+
+test('Icon & Display Utils: getTargetIconSize, sortHeroesByOrder, and clampPct', async () => {
+  const { getTargetIconSize } = await import('../src/utils/iconUtils.ts');
+  const { sortHeroesByOrder, clampPct } = await import('../src/utils/armyDisplay.ts');
+
+  assert.strictEqual(getTargetIconSize('Icon_HV_Super_Troops.webp'), 128);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Hero_ArcherQueen.webp'), 96);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Battle.webp'), 96);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Equipment_Fireball.webp'), 80);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Dragon.webp'), 80);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Equipment_ElectroBoots.webp'), 64);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Hero_Pets_Spirit_Fox.webp'), 64);
+
+  const sorted = sortHeroesByOrder([
+    { name: 'Dragon Duke' },
+    { name: 'Barbarian King' },
+    { name: 'Royal Champion' },
+    { name: 'Archer Queen' },
+  ]);
+  assert.deepStrictEqual(
+    sorted.map((h) => h.name),
+    ['Barbarian King', 'Archer Queen', 'Royal Champion', 'Dragon Duke']
+  );
+
+  assert.strictEqual(clampPct(-5), 0);
+  assert.strictEqual(clampPct(42.5), 42.5);
+  assert.strictEqual(clampPct(130), 100);
+});
+
 

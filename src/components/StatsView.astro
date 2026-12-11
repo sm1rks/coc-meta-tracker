@@ -1,11 +1,16 @@
 ---
 import HeroCard from './HeroCard.astro';
-import SuperTroopsCard from './SuperTroopsCard.astro';
-import SiegeMachinesCard from './SiegeMachinesCard.astro';
-import SquadsCard from './SquadsCard.astro';
-import SpellsCard from './SpellsCard.astro';
+import UsageListCard from './UsageListCard.astro';
 import ClanCastleCard from './ClanCastleCard.astro';
-import type { MetaData } from '../types';
+import type { MetaData, UsageStat } from '../types';
+import {
+  basePath,
+  getSiegeMachineIcon,
+  getSpellIcon,
+  getSuperTroopIcon,
+  getTroopIcon,
+} from '../utils/iconUtils';
+import { formatSquadTooltip } from '../utils/squadUtils';
 
 interface Props {
   metaData: MetaData | null;
@@ -13,54 +18,150 @@ interface Props {
 
 const { metaData } = Astro.props;
 
+function groupByHero(items: UsageStat[] = []): Map<string, UsageStat[]> {
+  const map = new Map<string, UsageStat[]>();
+  for (const item of items) {
+    if (!item.hero) continue;
+    let list = map.get(item.hero);
+    if (!list) {
+      list = [];
+      map.set(item.hero, list);
+    }
+    list.push(item);
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) => b.usage - a.usage);
+  }
+  return map;
+}
+
 const heroes = [...(metaData?.heroes || [])].sort((a, b) => b.usage - a.usage);
-const equipments = metaData?.equipments || [];
-const combos = metaData?.combos || [];
-const pets = metaData?.pets || [];
+const equipmentsByHero = groupByHero(metaData?.equipments);
+const combosByHero = groupByHero(metaData?.combos);
+const petsByHero = groupByHero(metaData?.pets);
 
-const getHeroEquipments = (heroName: string) =>
-  equipments.filter((eq) => eq.hero === heroName).sort((a, b) => b.usage - a.usage);
-const getHeroCombos = (heroName: string) =>
-  combos.filter((c) => c.hero === heroName).sort((a, b) => b.usage - a.usage);
-const getHeroPets = (heroName: string) =>
-  pets.filter((p) => p.hero === heroName).sort((a, b) => b.usage - a.usage);
+const superTroops = (metaData?.superTroops || []).map((t) => ({
+  name: t.name,
+  icon: getSuperTroopIcon(t.name),
+  tooltip: t.name,
+  usage: t.usage,
+  usageDelta: t.usageDelta,
+}));
 
-const superTroops = metaData?.superTroops || [];
-const siegeMachines = metaData?.siegeMachines || [];
-const squads = metaData?.squads || [];
-const spells = metaData?.spells || [];
+const siegeMachines = (metaData?.siegeMachines || []).map((m) => ({
+  name: m.name,
+  icon: getSiegeMachineIcon(m.name),
+  tooltip: m.name,
+  usage: m.usage,
+  usageDelta: m.usageDelta,
+  threeStarRate: m.threeStarRate,
+}));
+
+const squads = (metaData?.squads || []).map((s) => ({
+  name: s.name,
+  icon: getTroopIcon(s.name),
+  tooltip: formatSquadTooltip(s.name),
+  usage: s.usage,
+  usageDelta: s.usageDelta,
+  threeStarRate: s.threeStarRate,
+}));
+
+const spells = (metaData?.spells || []).map((s) => ({
+  name: s.name,
+  icon: getSpellIcon(s.name),
+  tooltip: s.name,
+  usage: s.usage,
+  usageDelta: s.usageDelta,
+  threeStarRate: s.threeStarRate,
+}));
+
 const ccTroopCombos = metaData?.ccTroopCombos || [];
 const ccSpells = metaData?.ccSpells || [];
 const unitGridCols = squads.length > 0 ? 'lg:grid-cols-3' : 'lg:grid-cols-2';
 ---
 
 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
-  {heroes.map((hero) => (
+  {heroes.map((hero, idx) => (
     <HeroCard
       name={hero.name}
       usage={hero.usage}
       usageDelta={hero.usageDelta}
-      equipments={getHeroEquipments(hero.name)}
-      combos={getHeroCombos(hero.name)}
-      pets={getHeroPets(hero.name)}
+      equipments={equipmentsByHero.get(hero.name) || []}
+      combos={combosByHero.get(hero.name) || []}
+      pets={petsByHero.get(hero.name) || []}
+      eager={idx < 3}
+      priority={idx === 0}
     />
   ))}
 </div>
 
 {(superTroops.length > 0 || siegeMachines.length > 0 || squads.length > 0) && (
-  <div class={`grid grid-cols-1 md:grid-cols-2 ${unitGridCols} gap-6 mt-6`}>
-    {superTroops.length > 0 && <SuperTroopsCard troops={superTroops} />}
-    {siegeMachines.length > 0 && <SiegeMachinesCard machines={siegeMachines} />}
+  <div class={`below-fold-section grid grid-cols-1 md:grid-cols-2 ${unitGridCols} gap-6 mt-6`}>
+    {superTroops.length > 0 && (
+      <UsageListCard
+        title="Super Troops"
+        headerGradient="from-red-500 to-orange-600"
+        headerIcon={`${basePath}icons/Icon_HV_Super_Troops.webp`}
+        hideHeaderIconOnError={true}
+        barGradient="from-red-500 to-orange-500"
+        valueColorClass="text-red-700"
+        valueWidthClass="w-11"
+        layout="grid"
+        emptyMessage="No active super troops found."
+        items={superTroops}
+      />
+    )}
+    {siegeMachines.length > 0 && (
+      <UsageListCard
+        title="Siege Machines"
+        headerGradient="from-orange-500 to-red-600"
+        headerIcon={`${basePath}icons/Siege_Machine_HV_Wall_Wrecker_3.webp`}
+        barGradient="from-orange-500 to-red-500"
+        valueColorClass="text-orange-800"
+        valueWidthClass="w-13"
+        layout="list"
+        emptyMessage="No active siege machines found."
+        items={siegeMachines}
+      />
+    )}
     {squads.length > 0 && (
       <div class="md:col-span-2 lg:col-span-1 h-full">
-        <SquadsCard squads={squads} />
+        <UsageListCard
+          title="Squads"
+          headerGradient="from-amber-500 to-amber-700"
+          headerIcon={`${basePath}icons/Icon_HV_Squad_Barracks.webp`}
+          headerIconClass="w-12 h-12 object-contain scale-110 drop-shadow-lg shrink-0"
+          hideHeaderIconOnError={true}
+          barGradient="from-amber-500 to-orange-500"
+          valueColorClass="text-[#9a4a06]"
+          valueWidthClass="w-13"
+          layout="grid"
+          minBarWidthPct={2}
+          emptyMessage="No active squads found."
+          items={squads}
+        />
       </div>
     )}
   </div>
 )}
 {(spells.length > 0 || ccTroopCombos.length > 0) && (
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
-    {spells.length > 0 && <SpellsCard spells={spells} />}
+  <div class="below-fold-section grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+    {spells.length > 0 && (
+      <UsageListCard
+        title="Spells"
+        headerGradient="from-cyan-600 to-blue-800"
+        headerIcon={`${basePath}icons/Icon_HV_Spell_Factory.webp`}
+        headerIconClass="w-12 h-12 object-contain scale-110 drop-shadow-lg shrink-0"
+        hideHeaderIconOnError={true}
+        barGradient="from-cyan-500 to-blue-600"
+        valueColorClass="text-blue-900"
+        valueWidthClass="w-13"
+        layout="grid"
+        minBarWidthPct={2}
+        emptyMessage="No spell data found."
+        items={spells}
+      />
+    )}
     {ccTroopCombos.length > 0 && <ClanCastleCard combos={ccTroopCombos} ccSpells={ccSpells} />}
   </div>
 )}

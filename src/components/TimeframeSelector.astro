@@ -32,6 +32,17 @@ const getTargetHref = (tf: TimeframeOption): string | null => {
 const rollingOptions = timeframes.filter((tf) => tf.kind === 'rolling');
 const currentSeasonOption = timeframes.find((tf) => tf.kind === 'current-season');
 const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
+
+const TILE_BASE_CLASSES =
+  'flex flex-col items-center justify-center text-center px-2 py-2.5 rounded-xl border transition-colors leading-tight min-h-[54px]';
+const TILE_DISABLED_CLASSES =
+  `${TILE_BASE_CLASSES} border-white/10 bg-white/5 text-white/40 opacity-45 cursor-not-allowed select-none`;
+const getTileLinkClasses = (isSelected: boolean) =>
+  `${TILE_BASE_CLASSES} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coc-gold ${
+    isSelected
+      ? 'border-coc-gold bg-coc-gold/20 text-coc-gold ring-1 ring-coc-gold/60 shadow-inner'
+      : 'border-white/15 bg-black/30 text-white hover:bg-white/10 hover:border-coc-gold/55'
+  }`;
 ---
 
 <div class="relative flex items-center ml-auto pb-1.5">
@@ -54,17 +65,12 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
     </span>
     <svg
       data-timeframe-chevron
-      xmlns="http://www.w3.org/2000/svg"
       class="w-4 h-4 text-coc-gold/85 transition-transform duration-150 motion-reduce:transition-none shrink-0"
       viewBox="0 0 20 20"
       fill="currentColor"
       aria-hidden="true"
     >
-      <path
-        fill-rule="evenodd"
-        d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
-        clip-rule="evenodd"
-      />
+      <use href="#icon-chevron"></use>
     </svg>
   </button>
 
@@ -81,7 +87,6 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
       return href ? (
         <a
           href={href}
-          data-astro-prefetch="hover"
           aria-current={isSelected ? 'true' : undefined}
           class={`flex items-center justify-between px-3 py-2 rounded-xl border transition-colors mb-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coc-gold ${
             isSelected
@@ -105,15 +110,13 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
         const disabledTooltip = isInsufficientData
           ? `Needs ${tf.requiredDays ?? tf.daysIncluded} days of data (${tf.daysIncluded}/${tf.requiredDays ?? tf.daysIncluded} collected)`
           : 'Rolling windows apply to Stats & Armies';
-        const baseClasses =
-          'flex flex-col items-center justify-center text-center px-2 py-2.5 rounded-xl border transition-colors leading-tight min-h-[54px]';
 
         if (!href) {
           return (
             <span
               aria-disabled="true"
               data-tooltip={disabledTooltip}
-              class={`${baseClasses} border-white/10 bg-white/5 text-white/40 opacity-45 cursor-not-allowed select-none`}
+              class={TILE_DISABLED_CLASSES}
             >
               <span class="text-[11px] font-black tracking-tight">{tf.topLine}</span>
               <span class="text-[11px] font-bold text-white/60 mt-0.5">{tf.bottomLine}</span>
@@ -129,13 +132,8 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
         return (
           <a
             href={href}
-            data-astro-prefetch="hover"
             aria-current={isSelected ? 'true' : undefined}
-            class={`${baseClasses} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coc-gold ${
-              isSelected
-                ? 'border-coc-gold bg-coc-gold/20 text-coc-gold ring-1 ring-coc-gold/60 shadow-inner'
-                : 'border-white/15 bg-black/30 text-white hover:bg-white/10 hover:border-coc-gold/55'
-            }`}
+            class={getTileLinkClasses(isSelected)}
           >
             <span class="text-[11px] font-black tracking-tight">{tf.topLine}</span>
             <span class={`text-[11px] font-bold mt-0.5 ${isSelected ? 'text-yellow-100' : 'text-white/85'}`}>
@@ -161,15 +159,13 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
           {pastSeasonOptions.map((tf) => {
             const href = getTargetHref(tf);
             const isSelected = tf.id === currentTimeframe.id;
-            const baseClasses =
-              'flex flex-col items-center justify-center text-center px-2 py-2.5 rounded-xl border transition-colors leading-tight min-h-[54px]';
 
             if (!href) {
               return (
                 <span
                   aria-disabled="true"
                   title="Top 200 archive not available for this season"
-                  class={`${baseClasses} border-white/10 bg-white/5 text-white/40 opacity-45 cursor-not-allowed select-none`}
+                  class={TILE_DISABLED_CLASSES}
                 >
                   <span class="text-[11px] font-black tracking-tight">{tf.topLine}</span>
                   <span class="text-[11px] font-bold text-white/60 mt-0.5">{tf.bottomLine}</span>
@@ -180,13 +176,8 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
             return (
               <a
                 href={href}
-                data-astro-prefetch="hover"
                 aria-current={isSelected ? 'true' : undefined}
-                class={`${baseClasses} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coc-gold ${
-                  isSelected
-                    ? 'border-coc-gold bg-coc-gold/20 text-coc-gold ring-1 ring-coc-gold/60 shadow-inner'
-                    : 'border-white/15 bg-black/30 text-white hover:bg-white/10 hover:border-coc-gold/55'
-                }`}
+                class={getTileLinkClasses(isSelected)}
               >
                 <span class="text-[11px] font-black tracking-tight">{tf.topLine}</span>
                 <span class={`text-[11px] font-bold mt-0.5 ${isSelected ? 'text-yellow-100' : 'text-white/85'}`}>
@@ -206,6 +197,8 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
 </div>
 
 <script>
+  let isTimeframeOpen = false;
+
   function positionTimeframePopover(forceEvenIfClosed = false) {
     const trigger = document.getElementById('timeframe-trigger');
     const popover = document.getElementById('timeframe-popover');
@@ -232,6 +225,7 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
   }
 
   function syncTimeframeState(isOpen: boolean) {
+    isTimeframeOpen = isOpen;
     const trigger = document.getElementById('timeframe-trigger');
     if (!trigger) return;
     trigger.setAttribute('aria-expanded', String(isOpen));
@@ -245,11 +239,10 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
   }
 
   function wireTimeframePopover() {
+    isTimeframeOpen = false;
     const popover = document.getElementById('timeframe-popover') as HTMLElement | null;
     if (!popover || popover.dataset.wired === '1') return;
     popover.dataset.wired = '1';
-
-    positionTimeframePopover(true);
 
     popover.addEventListener('beforetoggle', (e: Event) => {
       const toggleEvent = e as ToggleEvent;
@@ -277,6 +270,7 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
     (window as any).__cocTimeframeInit = true;
     document.addEventListener('astro:page-load', wireTimeframePopover);
     document.addEventListener('astro:before-swap', () => {
+      isTimeframeOpen = false;
       const popover = document.getElementById('timeframe-popover') as HTMLElement | null;
       if (popover && popover.matches(':popover-open') && typeof popover.hidePopover === 'function') {
         try {
@@ -284,8 +278,12 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
         } catch {}
       }
     });
-    window.addEventListener('resize', () => positionTimeframePopover(false), { passive: true });
-    window.addEventListener('scroll', () => positionTimeframePopover(false), { passive: true });
+    window.addEventListener('resize', () => {
+      if (isTimeframeOpen) positionTimeframePopover(false);
+    }, { passive: true });
+    window.addEventListener('scroll', () => {
+      if (isTimeframeOpen) positionTimeframePopover(false);
+    }, { passive: true });
   }
 
   wireTimeframePopover();
