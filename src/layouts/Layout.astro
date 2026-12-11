@@ -62,8 +62,17 @@ const subtitleText = currentTimeframe
 
 const siteOrigin = Astro.site ? Astro.site.origin : 'https://sm1rks.github.io';
 const canonicalUrl = new URL(Astro.url.pathname, siteOrigin).href;
+const siteRootUrl = new URL(basePath, siteOrigin).href;
 const socialImageUrl = new URL(`${basePath}icons/Icon_HV_Super_Troops.webp`, siteOrigin).href;
 const placeholderIconUrl = `${basePath}icons/placeholder.webp`;
+const structuredData = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: 'Clash of Clans Meta Tracker',
+  alternateName: 'Clash Meta Tracker',
+  url: siteRootUrl,
+  description,
+});
 ---
 
 <html lang="en">
@@ -72,8 +81,10 @@ const placeholderIconUrl = `${basePath}icons/placeholder.webp`;
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="google-site-verification" content="0oQLR8tt-lw5zngbon8hdzM3wDikmO4qsgLyIM6RF4U" />
     <meta name="theme-color" content="#2c3e50" />
     <link rel="canonical" href={canonicalUrl} />
+    <script is:inline type="application/ld+json" set:html={structuredData} />
 
     <!-- Open Graph / Facebook / Discord / Reddit -->
     <meta property="og:type" content="website" />

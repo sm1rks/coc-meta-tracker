@@ -138,6 +138,8 @@ test('E2E: SEO, Canonical & Social Open Graph', () => {
   assert.ok(html.includes('property="og:description"'), 'og:description must be present');
   assert.ok(html.includes('name="twitter:card"'), 'Twitter card must be present');
   assert.ok(html.includes('name="theme-color"'), 'Theme color meta tag must be present');
+  assert.ok(html.includes('name="google-site-verification"'), 'Google Search Console verification tag must be present');
+  assert.ok(html.includes('application/ld+json'), 'JSON-LD WebSite structured data must be present');
   assert.ok(!html.includes('http-equiv="Cache-Control"'), 'Invalid Cache-Control meta tag should be removed');
   assert.ok(fs.existsSync(path.join(distDir, 'robots.txt')), 'robots.txt must be generated in dist');
   assert.ok(fs.existsSync(path.join(distDir, 'sitemap-index.xml')), 'sitemap-index.xml must be generated in dist');
