@@ -11,8 +11,10 @@ import {
   mergeFinalSeasonRankings,
   mergeSnapshotsToSeasonArchive,
   parseCocTimestampMs,
+  parseOfficialSeasonId,
   pruneOldDailySnapshots,
   resolveDaySeasonId,
+  resolveSeasonFromOfficialList,
   shouldUpdateDailySnapshot,
 } from '../src/utils/historyUtils.ts';
 
@@ -340,4 +342,52 @@ test('History: attack-based aggregation & buildMetaViews compute exact percentag
   });
   assert.strictEqual(noPlayersMeta.armies[0].armyLink, 'https://link.clashofclans.com/en?action=CopyArmy&army=lalo-2026-11-28');
   assert.strictEqual(noPlayersMeta.armies[0].troops[0].name, 'Balloon');
+});
+
+test('History: v2 official season parsing and Dec 21 rollover resolution', () => {
+  const parsed = parseOfficialSeasonId('v2-2026-11-23T05:00:00Z');
+  assert.deepStrictEqual(parsed, { id: 'v2-2026-11-23T05:00:00Z', resetLegendDay: '2026-11-23' });
+  assert.strictEqual(formatSeasonLabel('2027-03-15'), "Mar 15 '27");
+
+  const prevIndex = {
+    version: 1,
+    currentSeasonId: '2026-12',
+    currentSeasonStartDay: '2026-12-01',
+    lastUpdated: '2026-12-10T04:55:00.000Z',
+    dailyDays: ['2026-12-09', '2026-12-10'],
+    archivedSeasons: [],
+  };
+
+  // Before Dec 21 reset (no lastEndedOfficialSeasonId yet -> should NOT falsely roll over)
+  const midSeason = resolveSeasonFromOfficialList(
+    ['v2-2026-10-26T05:00:00Z', 'v2-2026-11-23T05:00:00Z'],
+    '2026-12-10',
+    prevIndex,
+    []
+  );
+  assert.strictEqual(midSeason.currentSeasonId, '2026-12');
+  assert.strictEqual(midSeason.rolledOverFromSeasonId, null);
+  assert.strictEqual(midSeason.lastEndedOfficialSeasonId, 'v2-2026-11-23T05:00:00Z');
+
+  // After Dec 21 reset -> detects rollover and maps 2026-12 to v2-2026-12-21T05:00:00Z
+  const afterReset = resolveSeasonFromOfficialList(
+    ['v2-2026-11-23T05:00:00Z', 'v2-2026-12-21T05:00:00Z'],
+    '2026-12-21',
+    { ...prevIndex, lastEndedOfficialSeasonId: midSeason.lastEndedOfficialSeasonId },
+    []
+  );
+  assert.strictEqual(afterReset.rolledOverFromSeasonId, '2026-12');
+  assert.strictEqual(afterReset.currentSeasonId, '2027-01');
+  assert.strictEqual(afterReset.seasonStartDay, '2026-12-21');
+  assert.strictEqual(afterReset.officialSeasonMap['2026-12'], 'v2-2026-12-21T05:00:00Z');
+
+  // Day before reset (2026-12-20) stays in 2026-12 even if run happens on 2026-12-22
+  assert.strictEqual(
+    resolveDaySeasonId('2026-12-20', '2026-12-22', null, '2027-01', '2026-12', '2026-12-21'),
+    '2026-12'
+  );
+  assert.strictEqual(
+    resolveDaySeasonId('2026-12-21', '2026-12-22', null, '2027-01', '2026-12', '2026-12-21'),
+    '2027-01'
+  );
 });

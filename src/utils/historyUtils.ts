@@ -100,9 +100,24 @@ export interface HistoryIndex {
   version: 1;
   currentSeasonId: string;
   currentSeasonStartDay: string;
+  lastEndedOfficialSeasonId?: string;
+  pendingOfficialSeasonArchives?: Record<string, string>;
   lastUpdated: string;
   dailyDays: string[];
   archivedSeasons: ArchivedSeasonMeta[];
+}
+
+export interface OfficialSeasonEntry {
+  id: string;
+  resetLegendDay: string;
+}
+
+export interface ResolvedSeasonState {
+  currentSeasonId: string;
+  seasonStartDay: string;
+  lastEndedOfficialSeasonId: string | null;
+  officialSeasonMap: Record<string, string>;
+  rolledOverFromSeasonId: string | null;
 }
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -153,14 +168,118 @@ export function getNextSeasonId(seasonId: string): string {
 }
 
 /**
- * Format "YYYY-MM" as "Nov 2026".
+ * Format "YYYY-MM" as "Nov 2026" (or "YYYY-MM-DD" as "Mar 15 '27").
  */
 export function formatSeasonLabel(seasonId: string): string {
-  const match = seasonId.match(/^(\d{4})-(\d{2})$/);
-  if (!match) return seasonId;
-  const monthIdx = parseInt(match[2], 10) - 1;
-  const monthName = MONTH_NAMES[monthIdx] || match[2];
-  return `${monthName} ${match[1]}`;
+  const monthMatch = seasonId.match(/^(\d{4})-(\d{2})$/);
+  if (monthMatch) {
+    const monthIdx = parseInt(monthMatch[2], 10) - 1;
+    const monthName = MONTH_NAMES[monthIdx] || monthMatch[2];
+    return `${monthName} ${monthMatch[1]}`;
+  }
+  const dayMatch = seasonId.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dayMatch) {
+    const monthIdx = parseInt(dayMatch[2], 10) - 1;
+    const monthName = MONTH_NAMES[monthIdx] || dayMatch[2];
+    const dayNum = parseInt(dayMatch[3], 10);
+    return `${monthName} ${dayNum} '${dayMatch[1].slice(2)}`;
+  }
+  return seasonId;
+}
+
+/**
+ * Parse a CoC official season ID ("v2-2026-11-23T05:00:00Z", "2026-04-20", or "2026-01").
+ */
+export function parseOfficialSeasonId(id: string | undefined | null): OfficialSeasonEntry | null {
+  if (!id || typeof id !== 'string') return null;
+  const v2Match = id.match(/^v2-(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)$/);
+  if (v2Match) {
+    const ms = Date.parse(v2Match[1]);
+    if (!Number.isNaN(ms)) {
+      return { id, resetLegendDay: getLegendDayFromMs(ms) };
+    }
+  }
+  const dayMatch = id.match(/^(\d{4}-\d{2}-\d{2})$/);
+  if (dayMatch) {
+    return { id, resetLegendDay: dayMatch[1] };
+  }
+  const monthMatch = id.match(/^(\d{4}-\d{2})$/);
+  if (monthMatch) {
+    return { id, resetLegendDay: `${monthMatch[1]}-01` };
+  }
+  return null;
+}
+
+/**
+ * Derive a clean, unique seasonId ("YYYY-MM", or "YYYY-MM-DD" on collision) from a cycle start Legend Day.
+ */
+export function deriveSeasonIdFromResetDay(resetLegendDay: string, existingSeasonIds: Set<string>): string {
+  const midpointMonth = addDaysToIsoDate(resetLegendDay, 14).slice(0, 7);
+  if (!existingSeasonIds.has(midpointMonth)) {
+    return midpointMonth;
+  }
+  return resetLegendDay;
+}
+
+/**
+ * Resolve current season and any newly completed season using CoC's /leagues/29000022/seasons list.
+ */
+export function resolveSeasonFromOfficialList(
+  officialSeasonIds: string[],
+  todayLegendDay: string,
+  prevIndex: HistoryIndex | null,
+  existingArchivedIds: string[] = []
+): ResolvedSeasonState | null {
+  const parsed = officialSeasonIds
+    .map((id) => parseOfficialSeasonId(id))
+    .filter((entry): entry is OfficialSeasonEntry => entry !== null && entry.resetLegendDay <= todayLegendDay)
+    .sort((a, b) => a.resetLegendDay.localeCompare(b.resetLegendDay) || a.id.localeCompare(b.id));
+
+  if (parsed.length === 0) return null;
+
+  const latestOfficial = parsed[parsed.length - 1];
+  const officialSeasonMap: Record<string, string> = {
+    ...(prevIndex?.pendingOfficialSeasonArchives || {}),
+  };
+
+  const hadOfficialBaseline = Boolean(prevIndex?.lastEndedOfficialSeasonId);
+  const isNewOfficialEnd = Boolean(prevIndex && latestOfficial.id !== prevIndex.lastEndedOfficialSeasonId);
+  const rolloverOccurred = Boolean(
+    prevIndex &&
+      isNewOfficialEnd &&
+      (hadOfficialBaseline || latestOfficial.resetLegendDay > (prevIndex.currentSeasonStartDay || todayLegendDay))
+  );
+
+  if (rolloverOccurred && prevIndex) {
+    officialSeasonMap[prevIndex.currentSeasonId] = latestOfficial.id;
+    const usedIds = new Set<string>([...existingArchivedIds, prevIndex.currentSeasonId]);
+    const nextSeasonId = deriveSeasonIdFromResetDay(latestOfficial.resetLegendDay, usedIds);
+    return {
+      currentSeasonId: nextSeasonId,
+      seasonStartDay: latestOfficial.resetLegendDay,
+      lastEndedOfficialSeasonId: latestOfficial.id,
+      officialSeasonMap,
+      rolledOverFromSeasonId: prevIndex.currentSeasonId,
+    };
+  }
+
+  if (prevIndex?.currentSeasonId) {
+    return {
+      currentSeasonId: prevIndex.currentSeasonId,
+      seasonStartDay: prevIndex.currentSeasonStartDay || latestOfficial.resetLegendDay,
+      lastEndedOfficialSeasonId: latestOfficial.id,
+      officialSeasonMap,
+      rolledOverFromSeasonId: null,
+    };
+  }
+
+  return {
+    currentSeasonId: deriveSeasonIdFromResetDay(latestOfficial.resetLegendDay, new Set(existingArchivedIds)),
+    seasonStartDay: latestOfficial.resetLegendDay,
+    lastEndedOfficialSeasonId: latestOfficial.id,
+    officialSeasonMap,
+    rolledOverFromSeasonId: null,
+  };
 }
 
 /**
@@ -260,13 +379,17 @@ export function resolveDaySeasonId(
   todayLegendDay: string,
   existingSnapshot: DailySnapshot | null,
   currentSeasonId: string,
-  prevIndexSeasonId: string | null
+  prevIndexSeasonId: string | null,
+  currentSeasonStartDay?: string
 ): string {
   if (existingSnapshot?.seasonId) {
     return existingSnapshot.seasonId;
   }
-  if (prevIndexSeasonId && prevIndexSeasonId !== currentSeasonId && legendDay < todayLegendDay) {
-    return prevIndexSeasonId;
+  if (prevIndexSeasonId && prevIndexSeasonId !== currentSeasonId) {
+    const boundaryDay = currentSeasonStartDay || todayLegendDay;
+    if (legendDay < boundaryDay) {
+      return prevIndexSeasonId;
+    }
   }
   return currentSeasonId;
 }

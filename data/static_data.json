@@ -52067,6 +52067,11 @@
           }
         }
       ]
+    },
+    {
+      "_id": 90000063,
+      "name": "Blizzard Axe",
+      "hero": "Barbarian King"
     }
   ],
   "emotes": [

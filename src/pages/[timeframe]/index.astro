@@ -31,6 +31,7 @@ const metaData = views ? getTimeframeMeta(views, currentTimeframe.id) : null;
   playersAnalyzed={metaData?.playersAnalyzed || 0}
   attacksAnalyzed={metaData?.attacksAnalyzed || 0}
   lastUpdated={metaData?.lastUpdated || ''}
+  liveLastUpdated={views?.lastUpdated || metaData?.lastUpdated || ''}
   activeTab="stats"
   timeframes={timeframes}
   currentTimeframe={currentTimeframe}

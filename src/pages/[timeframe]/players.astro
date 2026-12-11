@@ -32,6 +32,7 @@ const badgeLabel = `FINAL • ${currentTimeframe.label.toUpperCase()}`;
   playersAnalyzed={metaData?.playersAnalyzed || 0}
   attacksAnalyzed={metaData?.attacksAnalyzed || 0}
   lastUpdated={metaData?.lastUpdated || ''}
+  liveLastUpdated={views?.lastUpdated || metaData?.lastUpdated || ''}
   activeTab="players"
   timeframes={timeframes}
   currentTimeframe={currentTimeframe}

@@ -16,6 +16,7 @@ import {
   parseCocTimestampMs,
   pruneOldDailySnapshots,
   resolveDaySeasonId,
+  resolveSeasonFromOfficialList,
   shouldUpdateDailySnapshot,
   type ArchivedSeasonBundle,
   type ArmySampleComp,
@@ -706,10 +707,57 @@ async function fetchMeta() {
 
     const nowIso = new Date().toISOString();
     const todayLegendDay = getLegendDayFromMs(Date.now());
+
+    const historyDir = path.join(dir, 'history');
+    const dailyDir = path.join(historyDir, 'daily');
+    const seasonsDir = path.join(historyDir, 'seasons');
+    fs.mkdirSync(dailyDir, { recursive: true });
+    fs.mkdirSync(seasonsDir, { recursive: true });
+
+    const indexPath = path.join(historyDir, 'index.json');
+    const latestTop200Path = path.join(historyDir, 'latest-top200.json');
+    let prevIndex: HistoryIndex | null = null;
+    if (fs.existsSync(indexPath)) {
+      try {
+        prevIndex = JSON.parse(fs.readFileSync(indexPath, 'utf8')) as HistoryIndex;
+      } catch {}
+    }
+
+    const existingArchivedIds = fs.readdirSync(seasonsDir)
+      .filter((file) => file.endsWith('.json') && !file.endsWith('-top200.json'))
+      .map((file) => file.replace(/\.json$/, ''));
+
+    let officialSeasonIds: string[] = [];
+    try {
+      const seasonsRes = await fetchWithRetry(`${BASE_URL}/leagues/29000022/seasons`, 3);
+      if (seasonsRes && Array.isArray(seasonsRes.items)) {
+        officialSeasonIds = seasonsRes.items.map((item: any) => item?.id).filter(Boolean);
+      }
+    } catch (err) {
+      console.warn('Could not fetch official Legend League seasons list, using fallback season detection:', err);
+    }
+
+    const resolvedOfficialSeason = resolveSeasonFromOfficialList(
+      officialSeasonIds,
+      todayLegendDay,
+      prevIndex,
+      existingArchivedIds
+    );
+
     const prevSeasonIds: (string | undefined)[] = results.map(
       (r) => r.profile?.legendStatistics?.previousSeason?.id
     );
-    const { currentSeasonId } = detectCurrentSeasonId(prevSeasonIds, todayLegendDay);
+    const currentSeasonId =
+      resolvedOfficialSeason?.currentSeasonId ||
+      prevIndex?.currentSeasonId ||
+      detectCurrentSeasonId(prevSeasonIds, todayLegendDay).currentSeasonId;
+    const currentSeasonStartDay =
+      resolvedOfficialSeason?.seasonStartDay ||
+      prevIndex?.currentSeasonStartDay ||
+      todayLegendDay;
+    const officialSeasonMap = resolvedOfficialSeason?.officialSeasonMap || {};
+    const lastEndedOfficialSeasonId =
+      resolvedOfficialSeason?.lastEndedOfficialSeasonId || prevIndex?.lastEndedOfficialSeasonId;
 
     const dayBuckets: Record<string, DailySnapshot> = {};
     const dayPlayerTags: Record<string, Set<string>> = {};
@@ -1085,21 +1133,6 @@ async function fetchMeta() {
     stats.topPlayersList.sort((a, b) => a.rank - b.rank);
 
     // Persist Legend Day history & season archives under data/history/
-    const historyDir = path.join(dir, 'history');
-    const dailyDir = path.join(historyDir, 'daily');
-    const seasonsDir = path.join(historyDir, 'seasons');
-    fs.mkdirSync(dailyDir, { recursive: true });
-    fs.mkdirSync(seasonsDir, { recursive: true });
-
-    const indexPath = path.join(historyDir, 'index.json');
-    const latestTop200Path = path.join(historyDir, 'latest-top200.json');
-    let prevIndex: HistoryIndex | null = null;
-    if (fs.existsSync(indexPath)) {
-      try {
-        prevIndex = JSON.parse(fs.readFileSync(indexPath, 'utf8')) as HistoryIndex;
-      } catch {}
-    }
-
     const existingDailyMap = new Map<string, DailySnapshot>();
     for (const file of fs.readdirSync(dailyDir)) {
       if (!file.endsWith('.json')) continue;
@@ -1121,13 +1154,28 @@ async function fetchMeta() {
         todayLegendDay,
         existing,
         currentSeasonId,
-        prevIndex?.currentSeasonId || null
+        prevIndex?.currentSeasonId || null,
+        currentSeasonStartDay
       );
       if (shouldUpdateDailySnapshot(existing, incoming, todayLegendDay, 50)) {
         fs.writeFileSync(path.join(dailyDir, `${dayKey}.json`), JSON.stringify(incoming));
         existingDailyMap.set(dayKey, incoming);
         console.log(`📅 Saved Legend Day ${dayKey} (${incoming.attacksAnalyzed} attacks, season ${incoming.seasonId})`);
       }
+    }
+
+    // Incomplete pre-v2-fix seasons excluded from permanent Past Seasons archives
+    const SKIP_ARCHIVE_SEASONS = new Set(['2026-11', '2026-12']);
+
+    for (const skippedSid of SKIP_ARCHIVE_SEASONS) {
+      for (const file of [`${skippedSid}.json`, `${skippedSid}-top200.json`]) {
+        const p = path.join(seasonsDir, file);
+        if (fs.existsSync(p)) {
+          fs.unlinkSync(p);
+          console.log(`🧹 Removed incomplete season archive ${file}`);
+        }
+      }
+      delete officialSeasonMap[skippedSid];
     }
 
     // Archive any completed non-current seasons that have unarchived daily snapshots
@@ -1149,6 +1197,10 @@ async function fetchMeta() {
     }
 
     for (const sid of seasonsToArchive) {
+      if (SKIP_ARCHIVE_SEASONS.has(sid)) {
+        delete officialSeasonMap[sid];
+        continue;
+      }
       const seasonArchivePath = path.join(seasonsDir, `${sid}.json`);
       if (fs.existsSync(seasonArchivePath)) continue;
 
@@ -1159,18 +1211,22 @@ async function fetchMeta() {
       fs.writeFileSync(seasonArchivePath, JSON.stringify(archiveStats));
       console.log(`🏛️ Archived season ${sid} (${archiveStats.daysCount} days, ${archiveStats.attacksAnalyzed} attacks)`);
 
+      const officialSeasonId = officialSeasonMap[sid] || sid;
       let officialItems: any[] | null = null;
       try {
         const officialRes = await fetchWithRetry(
-          `${BASE_URL}/leagues/29000022/seasons/${encodeURIComponent(sid)}?limit=200`,
+          `${BASE_URL}/leagues/29000022/seasons/${encodeURIComponent(officialSeasonId)}?limit=200`,
           3
         );
-        if (officialRes && Array.isArray(officialRes.items)) {
+        if (officialRes && Array.isArray(officialRes.items) && officialRes.items.length > 0) {
           officialItems = officialRes.items;
+        } else {
+          console.warn(`Official final rankings returned 0 items for season ${sid} (API id: ${officialSeasonId}), using cached Top 200.`);
         }
       } catch (err) {
-        console.warn(`Could not fetch official final rankings for season ${sid}, using cached Top 200:`, err);
+        console.warn(`Could not fetch official final rankings for season ${sid} (API id: ${officialSeasonId}), using cached Top 200:`, err);
       }
+      delete officialSeasonMap[sid];
 
       const cachedPlayers: PlayerData[] =
         cachedTop200File && cachedTop200File.seasonId === sid
@@ -1237,7 +1293,9 @@ async function fetchMeta() {
     const newIndex: HistoryIndex = {
       version: 1,
       currentSeasonId,
-      currentSeasonStartDay: currentSeasonDays[0] || todayLegendDay,
+      currentSeasonStartDay: currentSeasonDays[0] || currentSeasonStartDay,
+      ...(lastEndedOfficialSeasonId ? { lastEndedOfficialSeasonId } : {}),
+      ...(Object.keys(officialSeasonMap).length > 0 ? { pendingOfficialSeasonArchives: officialSeasonMap } : {}),
       lastUpdated: nowIso,
       dailyDays: keptDailySnapshots.map((s) => s.legendDay).sort(),
       archivedSeasons: archivedSeasons

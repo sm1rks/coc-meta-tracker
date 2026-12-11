@@ -42,7 +42,8 @@ export const EquipmentMap: Record<number, string> = {
   57: "Flame Blower",
   59: "Electro Fangs",
   60: "Revenge Deck",
-  61: "Portal Pendant"
+  61: "Portal Pendant",
+  63: "Blizzard Axe"
 };
 
 export const HeroMap: Record<number, string> = {
