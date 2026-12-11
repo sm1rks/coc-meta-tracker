@@ -870,7 +870,7 @@ export interface BuildMetaViewsInput {
 }
 
 /**
- * Build the full MetaViewsFile containing Current Season (default), 7D, 14D, 30D, and Past Seasons.
+ * Build the full MetaViewsFile containing Current Season (default), 1D, 7D, 14D, 30D, and Past Seasons.
  */
 export function buildMetaViews(input: BuildMetaViewsInput): MetaViewsFile {
   const sortedDaily = [...input.dailySnapshots].sort((a, b) => a.legendDay.localeCompare(b.legendDay));
@@ -885,9 +885,9 @@ export function buildMetaViews(input: BuildMetaViewsInput): MetaViewsFile {
   const views: Record<string, MetaData> = {};
   const rollingOptions: TimeframeOption[] = [];
 
-  for (const days of [7, 14, 30]) {
+  for (const days of [1, 7, 14, 30]) {
     const id = `${days}d`;
-    const label = `${days} Days`;
+    const label = days === 1 ? '1 Day' : `${days} Days`;
     const startDay = addDaysToIsoDate(latestDay, -(days - 1));
     const windowSnaps = sortedDaily.filter((s) => s.legendDay >= startDay && s.legendDay <= latestDay);
 
@@ -932,7 +932,7 @@ export function buildMetaViews(input: BuildMetaViewsInput): MetaViewsFile {
       kind: 'rolling',
       label,
       topLine: String(days),
-      bottomLine: 'Days',
+      bottomLine: days === 1 ? 'Day' : 'Days',
       daysIncluded: windowSnaps.length,
       requiredDays: days,
       isAvailable: windowSnaps.length >= days,

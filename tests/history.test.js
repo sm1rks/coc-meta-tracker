@@ -276,8 +276,19 @@ test('History: attack-based aggregation & buildMetaViews compute exact percentag
   assert.strictEqual(views.defaultTimeframeId, 'season');
   assert.deepStrictEqual(
     views.timeframes.map((t) => t.id),
-    ['7d', '14d', '30d', 'season', 'season-2026-10']
+    ['1d', '7d', '14d', '30d', 'season', 'season-2026-10']
   );
+
+  // 1d rolling window uses only the latest day (d2) and compares against d1
+  const oneDayOption = views.timeframes.find((t) => t.id === '1d');
+  assert.strictEqual(oneDayOption?.isAvailable, true);
+  assert.strictEqual(oneDayOption?.bottomLine, 'Day');
+  assert.strictEqual(oneDayOption?.hasTop200, false);
+  const oneDayMeta = views.views['1d'];
+  assert.strictEqual(oneDayMeta.attacksAnalyzed, 10);
+  const oneDayLalo = oneDayMeta.armies.find((a) => a.name === 'LaLo');
+  assert.strictEqual(oneDayLalo?.usage, 80);
+  assert.strictEqual(oneDayLalo?.usageDelta, 20);
 
   const seasonMeta = views.views['season'];
   assert.strictEqual(seasonMeta.attacksAnalyzed, 20);

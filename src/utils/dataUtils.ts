@@ -53,6 +53,19 @@ export function getMetaViews(): MetaViewsFile | null {
 
   const timeframes: TimeframeOption[] = [
     {
+      id: '1d',
+      slug: '1d',
+      kind: 'rolling',
+      label: '1 Day',
+      topLine: '1',
+      bottomLine: 'Day',
+      daysIncluded: 1,
+      requiredDays: 1,
+      isAvailable: true,
+      attacksAnalyzed: fallbackMeta.attacksAnalyzed,
+      hasTop200: false,
+    },
+    {
       id: '7d',
       slug: '7d',
       kind: 'rolling',

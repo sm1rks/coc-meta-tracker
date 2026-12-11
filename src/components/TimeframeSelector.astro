@@ -29,9 +29,8 @@ const getTargetHref = (tf: TimeframeOption): string | null => {
   return null;
 };
 
-const topRowOptions = timeframes.filter(
-  (tf) => tf.kind === 'rolling' || tf.kind === 'current-season'
-);
+const rollingOptions = timeframes.filter((tf) => tf.kind === 'rolling');
+const currentSeasonOption = timeframes.find((tf) => tf.kind === 'current-season');
 const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
 ---
 
@@ -76,8 +75,30 @@ const pastSeasonOptions = timeframes.filter((tf) => tf.kind === 'past-season');
     aria-label="Select timeframe or season"
     class="fixed inset-auto m-0 p-3 w-[min(92vw,376px)] rounded-2xl bg-[#1a2433] border-2 border-coc-gold/75 shadow-2xl text-white z-[120]"
   >
+    {currentSeasonOption && (() => {
+      const href = getTargetHref(currentSeasonOption);
+      const isSelected = currentSeasonOption.id === currentTimeframe.id;
+      return href ? (
+        <a
+          href={href}
+          data-astro-prefetch="hover"
+          aria-current={isSelected ? 'true' : undefined}
+          class={`flex items-center justify-between px-3 py-2 rounded-xl border transition-colors mb-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coc-gold ${
+            isSelected
+              ? 'border-coc-gold bg-coc-gold/20 text-coc-gold ring-1 ring-coc-gold/60 shadow-inner'
+              : 'border-white/15 bg-black/30 text-white hover:bg-white/10 hover:border-coc-gold/55'
+          }`}
+        >
+          <span class="text-[11px] font-black uppercase tracking-wider">Current Season</span>
+          <span class={`text-xs font-black ${isSelected ? 'text-yellow-100' : 'text-white/90'}`}>
+            {currentSeasonOption.bottomLine}
+          </span>
+        </a>
+      ) : null;
+    })()}
+
     <div class="grid grid-cols-4 gap-2">
-      {topRowOptions.map((tf) => {
+      {rollingOptions.map((tf) => {
         const href = getTargetHref(tf);
         const isSelected = tf.id === currentTimeframe.id;
         const isInsufficientData = tf.isAvailable === false;

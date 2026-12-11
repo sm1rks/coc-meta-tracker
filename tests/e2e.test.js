@@ -31,6 +31,7 @@ test('E2E: Build artifacts exist', () => {
 
   const views = getActiveViews();
   const timeframes = views?.timeframes || [
+    { id: '1d', slug: '1d', isAvailable: true },
     { id: '7d', slug: '7d', isAvailable: false },
     { id: '14d', slug: '14d', isAvailable: false },
     { id: '30d', slug: '30d', isAvailable: false },
@@ -169,6 +170,13 @@ test('E2E: Lolalytics-style Timeframe Selector & Routing', () => {
   assert.ok(indexHtml.includes('Past Seasons'), 'Past Seasons section must be rendered in popover');
 
   const views = getActiveViews();
+  const rolling1d = views?.timeframes?.find((t) => t.id === '1d');
+  if (rolling1d && rolling1d.isAvailable !== false) {
+    const oneDayStats = readDistHtml('1d', 'index.html');
+    assert.ok(oneDayStats.includes('href="/coc-meta-tracker/1d/armies/"'), '1d Stats links Armies tab to /1d/armies/');
+    assert.ok(oneDayStats.includes('href="/coc-meta-tracker/players/"'), '1d Stats keeps Top 200 tab pointing to live /players/');
+  }
+
   const rolling7d = views?.timeframes?.find((t) => t.id === '7d');
   if (rolling7d && rolling7d.isAvailable !== false) {
     const sevenDayStats = readDistHtml('7d', 'index.html');
