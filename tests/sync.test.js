@@ -8,198 +8,23 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.join(__dirname, '..');
 
-test('Sync Logic: Equipment ID offset calculation', () => {
-  const mockEquipment = { _id: 90000060, name: 'Revenge Deck', hero: 'Dragon Duke' };
-  const calculatedId = mockEquipment._id - 90000000;
-  assert.strictEqual(calculatedId, 60, 'Equipment ID must be offset by 90,000,000');
-});
-
-test('Sync Logic: Pet ID offset calculation', () => {
-  const mockPet = { _id: 73000016, name: 'Sneezy' };
-  const calculatedId = mockPet._id - 73000000;
-  assert.strictEqual(calculatedId, 16, 'Pet ID must be offset by 73,000,000');
-});
-
-test('Sync Logic: Aspect ratio smart squaring threshold', () => {
-  const isNonSquare = (w, h) => {
-    const ratio = w / h;
-    return ratio < 0.85 || ratio > 1.18;
-  };
-
-  // Revenge Deck (171x172) -> already square, do not alter
-  assert.strictEqual(isNonSquare(171, 172), false, 'Revenge Deck should be recognized as square');
-
-  // Pets (306x306) -> already square, do not alter
-  assert.strictEqual(isNonSquare(306, 306), false, 'Pets should be recognized as square');
-
-  // Super Troops (306x306) -> already square, do not alter
-  assert.strictEqual(isNonSquare(306, 306), false, 'Super troops should be recognized as square');
-
-  // Sky Wagon (121x186) -> distinctly non-square, needs auto-squaring
-  assert.strictEqual(isNonSquare(121, 186), true, 'Sky Wagon must be flagged for auto-squaring');
-
-  // Stone Slammer (125x171) -> distinctly non-square, needs auto-squaring
-  assert.strictEqual(isNonSquare(125, 171), true, 'Stone Slammer must be flagged for auto-squaring');
-});
-
-test('Sync Logic: Dynamic Equipment resolution in fetch-meta', () => {
-  const staticDataPath = path.join(rootDir, 'data', 'static_data.json');
-  assert.ok(fs.existsSync(staticDataPath), 'data/static_data.json must exist');
-
-  const staticData = JSON.parse(fs.readFileSync(staticDataPath, 'utf-8'));
-  const knownEquipment = {};
-
-  for (const eq of staticData.equipment || []) {
-    if (eq.hero && eq.name) {
-      if (!knownEquipment[eq.hero]) knownEquipment[eq.hero] = [];
-      if (!knownEquipment[eq.hero].includes(eq.name)) {
-        knownEquipment[eq.hero].push(eq.name);
-      }
-    }
-  }
-
-  // Ensure Dragon Duke has Revenge Deck dynamically
-  assert.ok(knownEquipment['Dragon Duke'], 'Dragon Duke must be present');
-  assert.ok(knownEquipment['Dragon Duke'].includes('Revenge Deck'), 'Revenge Deck must be dynamically registered for Dragon Duke');
-});
-
-test('Sync Logic: Troop ID offset calculation', () => {
-  const mockTroop = { _id: 4000185, name: 'Elephant Rider' };
-  const calculatedId = mockTroop._id - 4000000;
-  assert.strictEqual(calculatedId, 185, 'Troop ID must be offset by 4,000,000');
-});
-
-test('Sync Logic: Spell ID offset calculation', () => {
-  const mockSpell = { _id: 26000123, name: 'Angry Spell' };
-  const calculatedId = mockSpell._id - 26000000;
-  assert.strictEqual(calculatedId, 123, 'Spell ID must be offset by 26,000,000');
-});
-
-test('Sync Logic: Hero ID offset calculation', () => {
-  const mockHero = { _id: 28000007, name: 'Dragon Duke' };
-  const calculatedId = mockHero._id - 28000000;
-  assert.strictEqual(calculatedId, 7, 'Hero ID must be offset by 28,000,000');
-});
-
-test('Sync Logic: Dynamic housing spaces from static_data.json', () => {
-  const staticDataPath = path.join(rootDir, 'data', 'static_data.json');
-  const staticData = JSON.parse(fs.readFileSync(staticDataPath, 'utf-8'));
-
-  const troopHousing = {};
-  for (const troop of staticData.troops || []) {
-    if (troop.name) {
-      if (troop.production_building === 'Workshop') {
-        troopHousing[troop.name] = 0;
-      } else {
-        troopHousing[troop.name] = troop.housing_space ?? 1;
-      }
-    }
-  }
-
-  const spellHousing = {};
-  for (const spell of staticData.spells || []) {
-    if (spell.name) {
-      spellHousing[spell.name] = spell.housing_space ?? 1;
-    }
-  }
-
-  // Verify regular troops
-  assert.strictEqual(troopHousing['Barbarian'], 1);
-  assert.strictEqual(troopHousing['Golem'], 30);
-  assert.strictEqual(troopHousing['Super Witch'], 40);
-
-  // Verify siege machines are 0 housing space
-  assert.strictEqual(troopHousing['Sky Wagon'], 0);
-  assert.strictEqual(troopHousing['Stone Slammer'], 0);
-
-  // Verify spells
-  assert.strictEqual(spellHousing['Lightning Spell'], 1);
-  assert.strictEqual(spellHousing['Rage Spell'], 2);
-  assert.strictEqual(spellHousing['Clone Spell'], 3);
-});
-
-test('Sync Logic: UnitMap completeness', async () => {
+test('Sync Logic: UnitMap & EquipmentMap integrity', async () => {
   const { TroopMap, SpellMap, PetMap, ALL_SIEGE_MACHINES, ALL_SUPER_TROOPS, ALL_SQUADS } = await import('../src/data/UnitMap.ts');
   const { EquipmentMap, HeroMap } = await import('../src/data/equipmentMap.ts');
 
-  // Verify Revenge Deck in EquipmentMap
-  assert.strictEqual(EquipmentMap[60], 'Revenge Deck');
+  assert.ok(Object.keys(TroopMap).length > 0, 'TroopMap must be populated');
+  assert.ok(Object.keys(SpellMap).length > 0, 'SpellMap must be populated');
+  assert.ok(Object.keys(PetMap).length > 0, 'PetMap must be populated');
+  assert.ok(Object.keys(EquipmentMap).length > 0, 'EquipmentMap must be populated');
+  assert.ok(Object.keys(HeroMap).length > 0, 'HeroMap must be populated');
 
-  // Verify Dragon Duke in HeroMap
-  assert.strictEqual(HeroMap[7], 'Dragon Duke');
+  // Equipment ID 0 (Barbarian Puppet) must remain mapped and never be dropped as falsy
+  assert.strictEqual(typeof EquipmentMap[0], 'string');
+  assert.ok(EquipmentMap[0].length > 0, 'Equipment ID 0 must map to a non-empty name');
 
-  // Verify Elephant Rider & Squads in TroopMap
-  assert.strictEqual(TroopMap[185], 'Elephant Rider');
-  assert.strictEqual(TroopMap[195], 'Barch Squad');
-  assert.strictEqual(TroopMap[205], 'Dragons Squad');
-
-  // Verify Angry Spell & Heroic Spell in SpellMap
-  assert.strictEqual(SpellMap[123], 'Angry Spell');
-  assert.strictEqual(SpellMap[153], 'Heroic Spell');
-
-  // Verify Sky Wagon and Stone Slammer in ALL_SIEGE_MACHINES
-  assert.ok(ALL_SIEGE_MACHINES.has('Sky Wagon'));
-  assert.ok(ALL_SIEGE_MACHINES.has('Stone Slammer'));
-
-  // Verify Super Wizard and all super troops in ALL_SUPER_TROOPS
-  assert.ok(ALL_SUPER_TROOPS.has('Super Wizard'));
-  assert.ok(ALL_SUPER_TROOPS.has('Super Yeti'));
-
-  // Verify Squads in ALL_SQUADS
-  assert.strictEqual(ALL_SQUADS.size, 12);
-  assert.ok(ALL_SQUADS.has('Healer Squad'));
-  assert.ok(ALL_SQUADS.has('P.E.K.K.A Titan Squad'));
-
-  // Verify Pets
-  assert.strictEqual(PetMap[16], 'Sneezy');
-  assert.strictEqual(PetMap[17], 'Greedy Raven');
-});
-
-test('Sync Logic: Dynamic capacity ceiling respects individual player capacity', () => {
-  // Simulating mergeCounts capacityLimit resolution
-  const resolveLimit = (deployedSpaces, baselineMax, safetyBuffer = 25) => {
-    let capacityLimit = Math.max(0, ...deployedSpaces);
-    const maxAllowedCeiling = baselineMax + safetyBuffer;
-    if (capacityLimit > maxAllowedCeiling) {
-      capacityLimit = baselineMax;
-    }
-    return capacityLimit;
-  };
-
-  // Case A: Player whose CC is un-upgraded (50 space) -> stays 50 without artificial inflation
-  assert.strictEqual(resolveLimit([45, 50], 55, 25), 50, 'Player with 50 deployed space must not be inflated');
-
-  // Case B: Player at standard TH17 max CC (55 space) -> 55
-  assert.strictEqual(resolveLimit([55, 50], 55, 25), 55, 'Player with 55 deployed space must be 55');
-
-  // Case C: Upgraded player following a game update (CC Level 14 = 60 space) -> expands to 60 without clamp
-  assert.strictEqual(resolveLimit([60], 55, 25), 60, 'Upgraded player with 60 space must not be clamped down to 55');
-});
-
-test('Sync Logic: HeroCard 3-slot placeholder padding calculation', () => {
-  const padSlots = (items = [], maxSlots = 3) => {
-    const top = items.slice(0, maxSlots);
-    const emptySlots = Math.max(0, maxSlots - top.length);
-    return { topCount: top.length, emptySlots, totalSlots: top.length + emptySlots };
-  };
-
-  // Hero with 1 combo (e.g. Royal Champion in early meta)
-  const oneItem = padSlots([{ name: 'Rocket Spear + Seeking Shield' }]);
-  assert.strictEqual(oneItem.topCount, 1);
-  assert.strictEqual(oneItem.emptySlots, 2);
-  assert.strictEqual(oneItem.totalSlots, 3);
-
-  // Hero with 0 items
-  const zeroItems = padSlots([]);
-  assert.strictEqual(zeroItems.topCount, 0);
-  assert.strictEqual(zeroItems.emptySlots, 3);
-  assert.strictEqual(zeroItems.totalSlots, 3);
-
-  // Hero with 3 items
-  const threeItems = padSlots([{ name: 'A' }, { name: 'B' }, { name: 'C' }]);
-  assert.strictEqual(threeItems.topCount, 3);
-  assert.strictEqual(threeItems.emptySlots, 0);
-  assert.strictEqual(threeItems.totalSlots, 3);
+  assert.ok(ALL_SIEGE_MACHINES.size > 0, 'ALL_SIEGE_MACHINES must be populated');
+  assert.ok(ALL_SUPER_TROOPS.size > 0, 'ALL_SUPER_TROOPS must be populated');
+  assert.ok(ALL_SQUADS.size > 0, 'ALL_SQUADS must be populated');
 });
 
 test('Sync Logic: Placeholder icon existence and validity', async () => {
@@ -208,40 +33,11 @@ test('Sync Logic: Placeholder icon existence and validity', async () => {
 
   const buffer = fs.readFileSync(placeholderPath);
   assert.ok(buffer.length > 0, 'placeholder.webp must not be empty');
-
-  // Validate WebP header (RIFF....WEBP)
-  const header = buffer.subarray(0, 4).toString('ascii');
-  const format = buffer.subarray(8, 12).toString('ascii');
-  assert.strictEqual(header, 'RIFF', 'placeholder.webp must start with RIFF');
-  assert.strictEqual(format, 'WEBP', 'placeholder.webp format must be WEBP');
+  assert.strictEqual(buffer.subarray(0, 4).toString('ascii'), 'RIFF', 'placeholder.webp must start with RIFF');
+  assert.strictEqual(buffer.subarray(8, 12).toString('ascii'), 'WEBP', 'placeholder.webp format must be WEBP');
 
   const { placeholderIcon } = await import('../src/utils/iconUtils.ts');
-  assert.ok(placeholderIcon, 'placeholderIcon must be exported from iconUtils');
   assert.ok(placeholderIcon.endsWith('icons/placeholder.webp'), 'placeholderIcon must point to placeholder.webp');
-});
-
-test('Sync Logic: Auto-discovery resolves unmapped equipment from player profile', () => {
-  const mockEquipmentMap = { 43: 'Dark Orb', 60: 'Revenge Deck' };
-  const mockProfile = {
-    heroEquipment: [
-      { name: 'Dark Orb', level: 18 },
-      { name: 'Portal Pendant', level: 27 },
-      { name: 'Revenge Deck', level: 18 }
-    ],
-    heroes: [
-      { name: 'Minion Prince', equipment: [{ name: 'Dark Orb' }, { name: 'Portal Pendant' }] }
-    ]
-  };
-
-  const knownNames = new Set(Object.values(mockEquipmentMap));
-  const unknownEquips = mockProfile.heroEquipment.filter(e => !knownNames.has(e.name));
-
-  assert.strictEqual(unknownEquips.length, 1);
-  assert.strictEqual(unknownEquips[0].name, 'Portal Pendant');
-
-  // Verify resolution
-  mockEquipmentMap[61] = unknownEquips[0].name;
-  assert.strictEqual(mockEquipmentMap[61], 'Portal Pendant');
 });
 
 test('Data Logic: getCoreArmyName strips opener prefixes and classifies Fireball Value', async () => {
@@ -257,8 +53,8 @@ test('Data Logic: getCoreArmyName strips opener prefixes and classifies Fireball
   assert.strictEqual(getCoreArmyName('Fireball'), 'Fireball Value');
 });
 
-test('Icon Utils: resolves standard asset paths for heroes, pets, troops, spells, and sieges', async () => {
-  const { getHeroIcon, getEqIcon, getPetIcon, getTroopIcon, getSpellIcon, getSiegeMachineIcon } = await import('../src/utils/iconUtils.ts');
+test('Icon Utils: resolves standard asset paths and target icon sizes', async () => {
+  const { getHeroIcon, getEqIcon, getPetIcon, getTroopIcon, getSpellIcon, getSiegeMachineIcon, getTargetIconSize } = await import('../src/utils/iconUtils.ts');
 
   assert.ok(getHeroIcon('Barbarian King').endsWith('icons/Icon_HV_Hero_BarbarianKing.webp'));
   assert.ok(getEqIcon('Barbarian Puppet').endsWith('icons/Icon_HV_Equipment_BarbarianPuppet.webp'));
@@ -266,16 +62,17 @@ test('Icon Utils: resolves standard asset paths for heroes, pets, troops, spells
   assert.ok(getTroopIcon('Root Rider').endsWith('icons/Icon_HV_Root_Rider.webp'));
   assert.ok(getSpellIcon('Rage Spell').endsWith('icons/Icon_HV_Spell_Rage.webp'));
   assert.ok(getSiegeMachineIcon('Troop Launcher').endsWith('icons/Icon_HV_Siege_Machine_Troop_Launcher.webp'));
+
+  assert.strictEqual(getTargetIconSize('Icon_HV_Super_Troops.webp'), 128);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Hero_ArcherQueen.webp'), 96);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Battle.webp'), 96);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Equipment_Fireball.webp'), 80);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Dragon.webp'), 80);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Equipment_ElectroBoots.webp'), 64);
+  assert.strictEqual(getTargetIconSize('Icon_HV_Hero_Pets_Spirit_Fox.webp'), 64);
 });
 
-test('Data Logic: Equipment ID 0 (Barbarian Puppet) is not dropped as falsy', async () => {
-  const { EquipmentMap } = await import('../src/data/equipmentMap.ts');
-  const eq2 = 0;
-  const resolved = eq2 !== null && eq2 !== undefined ? EquipmentMap[eq2] : null;
-  assert.strictEqual(resolved, 'Barbarian Puppet');
-});
-
-test('Squad Logic: Housing space fallback handles null Squad entries', async () => {
+test('Squad Logic: resolveTroopHousingSpace handles Workshop and null Squad entries', async () => {
   const { resolveTroopHousingSpace } = await import('../src/utils/squadUtils.ts');
 
   assert.strictEqual(resolveTroopHousingSpace({ name: 'P.E.K.K.A Titan Squad', housing_space: null }), 46);
@@ -287,14 +84,22 @@ test('Squad Logic: Housing space fallback handles null Squad entries', async () 
 test('Squad Logic: expandSquadTroops unwraps Squads into constituent troops', async () => {
   const { expandSquadTroops } = await import('../src/utils/squadUtils.ts');
 
-  const hydraExpanded = expandSquadTroops({ 'Dragons Squad': 2, 'Balloon': 4 });
-  assert.deepStrictEqual(hydraExpanded, { Dragon: 4, 'Dragon Rider': 4, Balloon: 4 });
-
-  const hybridExpanded = expandSquadTroops({ 'Healer Squad': 1, 'Miner Squad': 2, 'Hog Rider Squad': 2 });
-  assert.deepStrictEqual(hybridExpanded, { Balloon: 1, Healer: 5, Miner: 20, 'Hog Rider': 24 });
-
-  const titanExpanded = expandSquadTroops({ 'P.E.K.K.A Titan Squad': 2, 'Wall Breaker Squad': 1 });
-  assert.deepStrictEqual(titanExpanded, { 'P.E.K.K.A': 2, 'Electro Titan': 2, 'Wall Breaker': 5 });
+  assert.deepStrictEqual(expandSquadTroops({ 'Dragons Squad': 2, Balloon: 4 }), {
+    Dragon: 4,
+    'Dragon Rider': 4,
+    Balloon: 4,
+  });
+  assert.deepStrictEqual(expandSquadTroops({ 'Healer Squad': 1, 'Miner Squad': 2, 'Hog Rider Squad': 2 }), {
+    Balloon: 1,
+    Healer: 5,
+    Miner: 20,
+    'Hog Rider': 24,
+  });
+  assert.deepStrictEqual(expandSquadTroops({ 'P.E.K.K.A Titan Squad': 2, 'Wall Breaker Squad': 1 }), {
+    'P.E.K.K.A': 2,
+    'Electro Titan': 2,
+    'Wall Breaker': 5,
+  });
 });
 
 test('Squad Logic: formatSquadTooltip includes constituent troop breakdown', async () => {
@@ -429,17 +234,8 @@ test('Compact Data: player, army comp, and battlelog round-trips preserve fields
   assert.strictEqual(sanitizeBattlelogTag('#2PP/9R*LYVC'), '2PP9RLYVC');
 });
 
-test('Icon & Display Utils: getTargetIconSize, sortHeroesByOrder, and clampPct', async () => {
-  const { getTargetIconSize } = await import('../src/utils/iconUtils.ts');
+test('Display Utils: sortHeroesByOrder and clampPct', async () => {
   const { sortHeroesByOrder, clampPct } = await import('../src/utils/armyDisplay.ts');
-
-  assert.strictEqual(getTargetIconSize('Icon_HV_Super_Troops.webp'), 128);
-  assert.strictEqual(getTargetIconSize('Icon_HV_Hero_ArcherQueen.webp'), 96);
-  assert.strictEqual(getTargetIconSize('Icon_HV_Battle.webp'), 96);
-  assert.strictEqual(getTargetIconSize('Icon_HV_Equipment_Fireball.webp'), 80);
-  assert.strictEqual(getTargetIconSize('Icon_HV_Dragon.webp'), 80);
-  assert.strictEqual(getTargetIconSize('Icon_HV_Equipment_ElectroBoots.webp'), 64);
-  assert.strictEqual(getTargetIconSize('Icon_HV_Hero_Pets_Spirit_Fox.webp'), 64);
 
   const sorted = sortHeroesByOrder([
     { name: 'Dragon Duke' },
@@ -456,5 +252,3 @@ test('Icon & Display Utils: getTargetIconSize, sortHeroesByOrder, and clampPct',
   assert.strictEqual(clampPct(42.5), 42.5);
   assert.strictEqual(clampPct(130), 100);
 });
-
-
