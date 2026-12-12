@@ -2,7 +2,7 @@
 
 A web dashboard tracking troop, hero equipment, siege machine, and army archetype usage among the top 200 Clash of Clans players globally.
 
-**Live Site:** https://sm1rks.github.io/coc-meta-tracker/
+**Live Site:** https://clash.joraco.net/
 
 Built with [Astro](https://astro.build) and [Tailwind CSS](https://tailwindcss.com/).
 

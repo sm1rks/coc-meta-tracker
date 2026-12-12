@@ -60,7 +60,7 @@ const subtitleText = currentTimeframe
       : `Legend League • ${currentTimeframe.label} Season`
   : 'Legend League • Season Top 200';
 
-const siteOrigin = Astro.site ? Astro.site.origin : 'https://sm1rks.github.io';
+const siteOrigin = Astro.site ? Astro.site.origin : 'https://clash.joraco.net';
 const canonicalUrl = new URL(Astro.url.pathname, siteOrigin).href;
 const siteRootUrl = new URL(basePath, siteOrigin).href;
 const socialImageUrl = new URL(`${basePath}icons/Icon_HV_Super_Troops.webp`, siteOrigin).href;
@@ -68,8 +68,8 @@ const placeholderIconUrl = `${basePath}icons/placeholder.webp`;
 const structuredData = JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'WebSite',
-  name: 'Clash of Clans Meta Tracker',
-  alternateName: 'Clash Meta Tracker',
+  name: 'Clash Meta Tracker',
+  alternateName: ['Clash of Clans Meta Tracker', 'CoC Meta Tracker'],
   url: siteRootUrl,
   description,
 });
@@ -81,6 +81,7 @@ const structuredData = JSON.stringify({
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="application-name" content="Clash Meta Tracker" />
     <meta name="google-site-verification" content="0oQLR8tt-lw5zngbon8hdzM3wDikmO4qsgLyIM6RF4U" />
     <meta name="theme-color" content="#2c3e50" />
     <link rel="canonical" href={canonicalUrl} />
@@ -101,8 +102,11 @@ const structuredData = JSON.stringify({
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={socialImageUrl} />
 
+    <link rel="icon" type="image/png" sizes="96x96" href={`${basePath}favicon-96x96.png`} />
+    <link rel="icon" type="image/png" sizes="48x48" href={`${basePath}favicon-48x48.png`} />
     <link rel="icon" type="image/svg+xml" href={`${basePath}favicon.svg`} />
-    <link rel="alternate icon" type="image/x-icon" href={`${basePath}favicon.ico`} />
+    <link rel="shortcut icon" href={`${basePath}favicon.ico`} />
+    <link rel="apple-touch-icon" sizes="180x180" href={`${basePath}apple-touch-icon.png`} />
     <link rel="sitemap" href={`${basePath}sitemap-index.xml`} />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

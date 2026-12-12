@@ -35,9 +35,9 @@ test('E2E: Build artifacts & timeframe routing', () => {
   readDistHtml('armies', 'index.html');
   readDistHtml('404.html');
 
-  assert.ok(indexHtml.includes('href="/coc-meta-tracker/"'), 'Stats nav link includes trailing slash');
-  assert.ok(indexHtml.includes('href="/coc-meta-tracker/armies/"'), 'Armies nav link includes trailing slash');
-  assert.ok(indexHtml.includes('href="/coc-meta-tracker/players/"'), 'Top 200 nav link includes trailing slash');
+  assert.ok(indexHtml.includes('href="/"'), 'Stats nav link includes root trailing slash');
+  assert.ok(indexHtml.includes('href="/armies/"'), 'Armies nav link includes trailing slash');
+  assert.ok(indexHtml.includes('href="/players/"'), 'Top 200 nav link includes trailing slash');
   assert.ok(indexHtml.includes('aria-current="page"'), 'Active navigation link sets aria-current="page"');
 
   assert.ok(indexHtml.includes('id="timeframe-trigger"'), 'Timeframe trigger button must be rendered');
@@ -69,15 +69,15 @@ test('E2E: Build artifacts & timeframe routing', () => {
   const rolling1d = views?.timeframes?.find((t) => t.id === '1d');
   if (rolling1d && rolling1d.isAvailable !== false) {
     const oneDayStats = readDistHtml('1d', 'index.html');
-    assert.ok(oneDayStats.includes('href="/coc-meta-tracker/1d/armies/"'), '1d Stats links Armies tab to /1d/armies/');
-    assert.ok(oneDayStats.includes('href="/coc-meta-tracker/players/"'), '1d Stats keeps Top 200 tab pointing to live /players/');
+    assert.ok(oneDayStats.includes('href="/1d/armies/"'), '1d Stats links Armies tab to /1d/armies/');
+    assert.ok(oneDayStats.includes('href="/players/"'), '1d Stats keeps Top 200 tab pointing to live /players/');
   }
 
   const rolling7d = views?.timeframes?.find((t) => t.id === '7d');
   if (rolling7d && rolling7d.isAvailable !== false) {
     const sevenDayStats = readDistHtml('7d', 'index.html');
-    assert.ok(sevenDayStats.includes('href="/coc-meta-tracker/7d/armies/"'), '7d Stats links Armies tab to /7d/armies/');
-    assert.ok(sevenDayStats.includes('href="/coc-meta-tracker/players/"'), '7d Stats keeps Top 200 tab pointing to live /players/');
+    assert.ok(sevenDayStats.includes('href="/7d/armies/"'), '7d Stats links Armies tab to /7d/armies/');
+    assert.ok(sevenDayStats.includes('href="/players/"'), '7d Stats keeps Top 200 tab pointing to live /players/');
   }
 
   assert.ok(playersHtml.includes('LIVE'), 'Live Top 200 header renders LIVE badge');
@@ -178,6 +178,18 @@ test('E2E: SEO & Accessibility', () => {
   assert.ok(!indexHtml.includes('http-equiv="Cache-Control"'), 'Invalid Cache-Control meta tag should be removed');
   assert.ok(fs.existsSync(path.join(distDir, 'robots.txt')), 'robots.txt must exist in dist');
   assert.ok(fs.existsSync(path.join(distDir, 'sitemap-index.xml')), 'sitemap-index.xml must exist in dist');
+  assert.ok(fs.existsSync(path.join(distDir, 'CNAME')), 'CNAME must exist in dist');
+  assert.strictEqual(fs.readFileSync(path.join(distDir, 'CNAME'), 'utf-8').trim(), 'clash.joraco.net');
+
+  const robotsTxt = fs.readFileSync(path.join(distDir, 'robots.txt'), 'utf-8');
+  assert.ok(robotsTxt.includes('https://clash.joraco.net/sitemap-index.xml'), 'robots.txt must reference custom domain sitemap');
+
+  for (const icon of ['favicon-48x48.png', 'favicon-96x96.png', 'favicon-192x192.png', 'apple-touch-icon.png', 'favicon.ico']) {
+    assert.ok(fs.existsSync(path.join(distDir, icon)), `${icon} must exist in dist`);
+  }
+  const icoHeader = fs.readFileSync(path.join(distDir, 'favicon.ico'));
+  assert.strictEqual(icoHeader.readUInt16LE(0), 0, 'favicon.ico reserved header must be 0');
+  assert.strictEqual(icoHeader.readUInt16LE(2), 1, 'favicon.ico type must be ICO (1)');
 
   const playerHtml = readDistHtml('players', 'index.html');
   assert.ok(playerHtml.includes('aria-label="Primary"'), 'Primary navigation landmark has aria-label');

@@ -1264,7 +1264,7 @@ async function fetchMeta() {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 5000);
-        const res = await fetch('https://sm1rks.github.io/coc-meta-tracker/meta-summary.json', {
+        const res = await fetch('https://clash.joraco.net/meta-summary.json', {
           signal: controller.signal
         });
         clearTimeout(timeoutId);
