@@ -3,7 +3,7 @@
   "currentSeasonId": "2026-12",
   "currentSeasonStartDay": "2026-12-01",
   "lastEndedOfficialSeasonId": "v2-2026-11-23T05:00:00Z",
-  "lastUpdated": "2026-12-14T04:55:55.806Z",
+  "lastUpdated": "2026-12-15T04:55:58.017Z",
   "dailyDays": [
     "2026-11-29",
     "2026-11-30",
@@ -19,7 +19,8 @@
     "2026-12-10",
     "2026-12-11",
     "2026-12-12",
-    "2026-12-13"
+    "2026-12-13",
+    "2026-12-14"
   ],
   "archivedSeasons": []
 }
