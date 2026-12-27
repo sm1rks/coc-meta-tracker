@@ -15,6 +15,9 @@ async function run() {
     process.exit(1);
   }
 
+  const placeholderPath = path.join(iconsDir, 'placeholder.webp');
+  const placeholderBuf = fs.existsSync(placeholderPath) ? fs.readFileSync(placeholderPath) : null;
+
   const files = fs.readdirSync(iconsDir);
   console.log(`Scanning ${files.length} files in ${iconsDir}...`);
 
@@ -54,6 +57,13 @@ async function run() {
     } else if (ext.endsWith('.webp')) {
       try {
         const origStats = fs.statSync(filePath);
+        // Keep placeholder.webp and its copies byte-identical so sync-equipment can detect and replace them later
+        if (
+          file === 'placeholder.webp' ||
+          (placeholderBuf && origStats.size === placeholderBuf.length && fs.readFileSync(filePath).equals(placeholderBuf))
+        ) {
+          continue;
+        }
         const metadata = await sharp(filePath).metadata();
         const needsResize =
           (metadata.width && metadata.width > targetSize) ||
